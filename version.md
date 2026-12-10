@@ -1,19 +1,51 @@
 # Document Version & Release History
 
-**Version Saat Ini** : `v1.2.0`  
-**Tanggal Rilis**    : `2026-11-19`  
-**Deskripsi Singkat** : Implementasi Konfigurasi Model Terpusat (`.agents/config/models.yaml`), resolusi dinamis `role -> model_tier -> models.yaml -> worker`, *auto-sync* model runtime dari `agy models` (termasuk dukungan otomatis generasi `gemini-4-neon-*`, `gemini-4-hydrogen-*`, `gemini-4-argon-*`, dan generasi masa depan), serta dukungan pendaftaran model kustom berbasis API Key (BYOK) tanpa menyimpan rahasia plaintext.
+**Version Saat Ini** : `v1.3.0`
+**Tanggal Rilis**    : `2026-12-10`
+**Deskripsi Singkat** : team-orch menjadi standar **runtime-agnostic**: satu sumber aturan (`.agents/rules/core.md`), skill, role, guardrail (`universal-guard.py`), dan registry runtime (`agent-runtimes.json`) yang dipasang otomatis ke Antigravity, Claude Code, OpenAI Codex CLI, Gemini CLI, Cursor, dan agen lain yang membaca `AGENTS.md`. Worker pane Herdr kini dapat menjalankan runtime mana pun (`--agent`).
 
 ### List Fitur yang Berjalan di Versi Ini:
-1. **Centralized Model Configuration (`.agents/config/models.yaml` v2.0.0)**: Satu sumber kebenaran (*Single Source of Truth*) untuk pemetaan tier (`low`, `medium`, `high`) ke model AI aktif, sehingga file role (`.yaml` & `.md`) hanya cukup mengatur `model_tier` tanpa *hardcode* versi model.
-2. **Dynamic Runtime Sync (`team-orch model sync` & `herdr-orch model-config sync`)**: Membaca daftar model langsung dari `agy models`, memeringkat generasi dan sub-keluarga model terbaru secara otomatis (misal *auto-upgrade* tier `medium` ke `gemini-4-neon-high`), dan menerapkannya ke seluruh role serta pekerja berikutnya.
-3. **Custom API Key (BYOK) Model Registry**: Penambahan dan penghapusan model berbasis API Key (`add-api` / `remove-api`) dengan referensi variabel lingkungan (`api_key_env`) yang patuh terhadap prinsip DevSecOps.
-4. **Sequential Worker Model Switching (`herdr-orch` v0.5.0)**: Perpindahan pekerja lintas role (`--reset-on-role-change` / `team-orch next`) otomatis membaca tier role berikutnya dari `models.yaml` dan menerapkan `/new` + `/model <target>` secara dinamis.
-5. **Agent Governance, 2-Domain Isolation, Tech Lead & QA Validation Gate**: Seluruh kapabilitas versi sebelumnya (`v1.1.0`, `v1.0.0`, `v0.4.0`) tetap berjalan penuh dengan 76 unit test lulus 100%.
+1. **Vendor-Neutral Core Rules (`.agents/rules/core.md` + `rules/adapters/*.md`)**: Satu sumber aturan untuk semua runtime. Aturan dirender ke file rules masing-masing runtime sebagai blok bertanda `team-orch:begin/end`, sehingga isi milik pengguna di luar blok tidak tersentuh.
+2. **Agent Runtime Adapter (`team-orch agents list|show|sync|doctor|remove`)**: Sinkronisasi rules, skills (symlink/copy), subagent role native (Claude), dan hook pre-tool ke setiap runtime yang terdeteksi, baik global maupun per proyek. Sinkronisasi idempoten, membuat backup otomatis, dan mendukung dry-run.
+3. **Universal Guard (`.agents/hooks/universal-guard.py`)**: Satu guardrail untuk 5 format hook (Claude, Codex, Gemini, Cursor, Antigravity). Mencakup git read-only yang sadar posisi perintah (heredoc, `bash -c`, `$(...)`), tiga gerbang manusia, serta orkestrasi guardrail yang sudah ada (knowledge, anti-assumption, secret, self-improvement). Pemeriksaan manual tersedia lewat `team-orch guard check`.
+4. **Multi-Runtime Herdr Workers (`herdr-orch` v0.6.0)**: `--agent claude|codex|gemini|cursor|agy` untuk `ensure-worker`, `delegate`, `reset`, `compact`, dan `switch-model`. Worker diluncurkan via `herdr agent start --kind <runtime>`, tier dipetakan ke model per runtime (`tier_models`), dan slash lifecycle per runtime (`/clear` vs `/new`, `/model`). Runtime pane disimpan di state.
+5. **Per-Project Worker Runtime**: `team-orch init/next/auto --agent <runtime>` disimpan ke `worker_agent` di `project.yaml`.
+6. **Mode Meta-Architect**: Marker sesi yang dibuat manusia di repo framework (TTL 8 jam) membuka proteksi path framework khusus untuk pengembangan framework. Agen tidak dapat membuat atau menghapus marker tersebut.
+7. **Seluruh kapabilitas versi sebelumnya** (`v1.2.0` dan sebelumnya) tetap berjalan. 95 unit test lulus (76 lama + 19 baru).
 
 ---
 
 ## History Versi
+
+### # version 1.3.0
+- **Tanggal Edit**: `2026-12-10`
+- **Deskripsi Singkat**: Rilis Runtime-Agnostic: team-orch dapat dipakai oleh Antigravity, Claude Code, Codex, Gemini CLI, Cursor, dan agen lain berbasis `AGENTS.md` dengan satu standar aturan, role, skill, guardrail, dan worker.
+- **Tabel Rincian Perubahan**:
+
+| Berkas / Direktori | Jenis Perubahan | Alasan / Informasi Konteks | Impact ke Versi Sebelumnya | Kategori / Keamanan |
+| :--- | :--- | :--- | :--- | :--- |
+| `.agents/rules/core.md`, `.agents/rules/adapters/*.md` | Berkas Baru | Aturan inti vendor-neutral (gabungan `AGENTS.md` + `GEMINI.md`) beserta addendum per runtime. | `AGENTS.md`, `GEMINI.md`, dan `CLAUDE.md` di repo kini digenerate dari sumber ini. | Governance / Docs |
+| `.agents/config/agent-runtimes.json` | Berkas Baru | Registry runtime: target rules, skills, subagents, hooks, dan worker (kind, launch args, tier_models, slash). JSON dipilih agar zero-dependency. | Dapat dioverride per workspace. | Architecture / Config |
+| `cmd/agent_adapters.py` | Berkas Baru | Engine sync/remove/doctor dan helper worker; subcommand `agents` & `guard` untuk `team-orch`. | Tidak mengubah perilaku subcommand lama. | Core Engine |
+| `.agents/hooks/universal-guard.py` | Berkas Baru | Guardrail lintas runtime + perbaikan false positive (teks heredoc, kata `complete` di perintah biasa, folder `cmd/` milik proyek lain seperti Go). | Guardrail lama tetap dipakai sebagai engine pemeriksa. | Security / DevSecOps |
+| `cmd/herdr-orch` | Upgrade (`v0.6.0`) | Worker multi-runtime (`--agent`) dengan launch via `herdr agent start --kind`, slash lifecycle, dan resolusi model per runtime. | Default tetap `agy` dengan perilaku identik (76 test lama lulus). | Orchestrator CLI |
+| `cmd/team-orch` | Upgrade (`v1.3.0`) | `agents`/`guard` subcommand; `--agent` di `init/next/auto` → `worker_agent` manifest; `ensure_agy_auto_installed` hanya untuk runtime agy. | Kompatibel mundur. | Team Orchestrator CLI |
+| `.agents/skills/team-orchestrator/`, `.agents/skills/team-orch-roles/` | Berkas Baru | Skill orchestrator dipindah dari heredoc installer menjadi sumber tunggal; skill adopsi role untuk runtime tanpa subagent. | Installer menyalin dari repo. | Skills |
+| `installer/install.sh`, `installer/uninstall.sh` | Modifikasi | Memasang `rules/`, `hooks/`, `agent_adapters.py`, lalu `team-orch agents sync` untuk runtime terdeteksi (`TEAM_ORCH_SKIP_AGENT_SYNC=1` untuk melewati). Uninstaller mencabut integrasi runtime sebelum menghapus file, agar hook yatim tidak memblokir tool (python exit 2). | Fallback legacy `GEMINI.md` tetap ada. | Installer |
+| `tests/test_agent_adapters.py` | Berkas Baru | 19 unit test: managed block, sync global/project, idempotensi, preservasi konfigurasi pihak lain, remove, guard 5 format, marker Meta-Architect, worker herdr multi-runtime. | 95/95 lulus. | Automated Testing |
+| `.gitignore` | Modifikasi | Marker sesi Meta-Architect tidak boleh ter-commit. | - | Security |
+| `.agents/roles/ui-ux-designer.md`, `.agents/roles/ui-ux-designer.yaml` | Role Baru | *Principal UI/UX & Product Experience Architect* (Web & Mobile, tier `high`): wajib riset referensi produk nyata (anti-asumsi), sesi Grill-Me bersama Pengguna, menyusun `01b-ui-ux-spec.md`, dan mengaudit pengalaman visual hasil implementasi. Generik, tanpa aset institusi. | Role lama tidak berubah. | Roles / UX |
+| `.agents/workflows/monorepo-split-service.yaml` | Workflow Baru | SDLC siklikal Monorepo Split-Deployment: PM → UI/UX → Analis (contract-first `spec/`) → Coder BE → BE Gate → Coder FE → UX Audit → FE & Split Gate → QA → Dokumenter, dengan rute loop balik (redesign/fix) dan circuit breaker. Boilerplate per service via `boilerplate_ref` dari domain aktif. | Workflow lama tidak berubah. | Workflows |
+| `cmd/team-orch` (`load_workflow`, `list_all_workflows`), `tests/test_workflow_resolution.py` | Modifikasi | Workflow global `~/.gemini/team-orch/workflows/` kini dibaca: urutan lokal `.agents/workflows/` → global → default `standard-software-house`; daftar workflow menggabungkan keduanya (id lokal meng-override global, tanpa duplikasi). ID workflow divalidasi (anti path traversal). 4 unit test. | Proyek di luar repo framework kini melihat semua workflow resmi, bukan hanya default. | Team Orchestrator CLI |
+| `.agents/skills/team-orchestrator/SKILL.md`, `.agents/docs/PANDUAN-BUAT-AGEN-KUSTOM.md`, `.agents/hooks/universal-guard.py` | Modifikasi | Contoh perintah usang `team-orch prompt`/`dispatch` diganti `team-orch next` / `auto` (`--silent`, `--agent`, `--stage`); gerbang manusia ditandai eksplisit. `universal-guard.py` diberi bit executable. | - | Skills / Docs |
+| `THIRD_PARTY_NOTICES.md`, `README.md` | Berkas Baru / Modifikasi | Atribusi dan teks lisensi MIT untuk skill pihak ketiga yang dibundel sejak v1.0.0 (`ecc`, `ecc-guide`, `ecc-recipes` dari Everything Claude Code, © 2026 Affaan Mustafa), memenuhi syarat pemberitahuan lisensi MIT. | Rilis v1.0.0–v1.2.0 membundel materi ini tanpa pemberitahuan lisensi. | Legal / Compliance |
+| `installer/sync_assets.py`, `tests/test_sync_assets.py` | Berkas Baru | Upgrade-safe asset sync: file yang belum diubah Pengguna diperbarui (dengan backup), file kustom dipertahankan dan versi upstream ditaruh di `upgrade-pending/<ts>/`, registry knowledge kustom digabung, file buatan Pengguna tidak disentuh. Deteksi lewat `.install-manifest.json` atau riwayat git. `TEAM_ORCH_ASSETS_DRY_RUN=1` / `TEAM_ORCH_ASSETS_FORCE=1`. 7 unit test. | Sebelumnya installer menimpa `models.yaml`, role, template, dan skill kustom tanpa peringatan. | Installer / Upgrade |
+| `installer/install.sh`, `installer/verify.sh` | Modifikasi | Installer kini memasang `.agents/workflows/` ke `~/.gemini/team-orch/workflows/`. Verifikasi aturan global menerima managed block v1.3.0 (`team-orch:begin` + "Kebijakan Git Read-Only") dan tetap menerima format lama "Strict Git Policy". | `verify.sh` lulus lagi pada instalasi v1.3.0. | Installer |
+| `.agents/rules/core.md` (§0), `.agents/workflows/monorepo-split-service.yaml`, role/skill/template QA | Modifikasi | Prinsip **Framework Generik, Domain Spesifik**: boilerplate, stack, dan tool QA tidak di-hardcode. Workflow memakai `boilerplate_ref` + `boilerplate_resolution` (domain aktif → tanya Pengguna → simpan ke domain Pengguna). Konteks domain kini menampilkan `id` boilerplate. | Workflow lama yang menulis nama boilerplate langsung perlu diganti ke `boilerplate_ref`. | Architecture / Governance |
+| `cmd/team-orch` (`knowledge approve/reject`) | Bug Fix | Sebelumnya registry base ditulis ulang dari katalog gabungan base + domain aktif, sehingga entri knowledge domain dan field internal `_source`/`_knowledge_dir` (path absolut lokal) bocor ke registry framework. Kini hanya registry base mentah yang dibaca/ditulis, dan field berawalan `_` dibuang. | Perilaku approve/reject lain tidak berubah. | Security / Data Isolation |
+| `tests/test_agent_adapters.py`, `tests/test_domain_isolation.py` | Test Baru | Test genericity (workflow tanpa boilerplate hardcode, tanpa path absolut mesin, §0 di core) dan regresi kebocoran registry saat domain aktif. | 99 test lulus (3 skip). | Automated Testing |
+
+---
 
 ### # version 1.2.0
 - **Tanggal Edit**: `2026-11-19`

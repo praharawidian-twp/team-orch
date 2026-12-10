@@ -132,5 +132,5 @@ Setelah audit selesai, Analis wajib mengisi Bagian 7 pada `qa-test-report.md`:
 > "Ditemukan kekurangan pada skenario pengujian lapangan:
 > 1. Belum ada pengujian saat payload berukuran >500KB (boundary payload limit).
 > 2. Contoh respon error 409 Conflict saat duplikasi UUID belum dimasukkan ke dalam collection.
-> QA Engineer wajib melengkapi kedua skenario tersebut di bruno/qa-suite/, mengeksekusi ulang, dan mengajukan kembali laporan ini."
+> QA Engineer wajib melengkapi kedua skenario tersebut di suite QA yang disepakati, mengeksekusi ulang, dan mengajukan kembali laporan ini."
 ```

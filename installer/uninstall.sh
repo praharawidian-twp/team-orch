@@ -35,6 +35,15 @@ if [ -L "${LOCAL_BIN}/agy-auto" ]; then
     echo -e "${GREEN}[✓] Dihapus: ${LOCAL_BIN}/agy-auto${NC}"
 fi
 
+# 1b. Cabut artefak team-orch dari semua runtime agen (rules block, skill links, subagents, hooks)
+#     WAJIB sebelum menghapus INSTALL_DIR: hook yang menunjuk guard yang sudah terhapus akan
+#     memblokir semua tool di Claude/Codex/Gemini (python exit 2 = block).
+if [ -x "${INSTALL_DIR}/team-orch" ] && [ -f "${INSTALL_DIR}/agent_adapters.py" ]; then
+    echo -e "\n[*] Mencabut integrasi team-orch dari runtime agen (Claude, Codex, Gemini, Cursor, Antigravity)..."
+    python3 "${INSTALL_DIR}/team-orch" agents remove --tool all --scope global || \
+        echo -e "${YELLOW}[!] Gagal mencabut integrasi runtime; periksa hooks di ~/.claude, ~/.codex, ~/.cursor secara manual.${NC}"
+fi
+
 # 2. Hapus direktori global store
 echo -e "\n[*] Menghapus direktori data global ${INSTALL_DIR}..."
 if [ -d "${INSTALL_DIR}" ]; then

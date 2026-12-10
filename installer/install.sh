@@ -8,7 +8,7 @@ CYAN='\033[0;36m'
 NC='\033[0m'
 
 echo -e "${BLUE}================================================================${NC}"
-echo -e "${BLUE}  🚀 Antigravity Autonomous Multi-Agent Framework Installer     ${NC}"
+echo -e "${BLUE}  🚀 team-orch Runtime-Agnostic Multi-Agent Framework Installer ${NC}"
 echo -e "${BLUE}================================================================${NC}"
 
 echo -e "\n[*] Memeriksa prasyarat sistem (Prerequisites)..."
@@ -54,31 +54,38 @@ SKILL_DIR="${HOME}/.gemini/config/skills/team-orchestrator"
 GLOBAL_RULES="${HOME}/.gemini/GEMINI.md"
 
 echo -e "\n[*] Menyiapkan direktori framework..."
-mkdir -p "${INSTALL_DIR}/config" "${INSTALL_DIR}/roles" "${INSTALL_DIR}/templates" "${INSTALL_DIR}/docs" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/knowledge" "${INSTALL_DIR}/domains" "${INSTALL_DIR}/skills"
+mkdir -p "${INSTALL_DIR}/config" "${INSTALL_DIR}/roles" "${INSTALL_DIR}/templates" "${INSTALL_DIR}/docs" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/knowledge" "${INSTALL_DIR}/domains" "${INSTALL_DIR}/skills" "${INSTALL_DIR}/workflows"
 mkdir -p "${LOCAL_BIN}"
 mkdir -p "${SKILL_DIR}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
-echo -e "[*] Menyalin Base Domain (config, roles, templates, docs, knowledge, skills)..."
-if [ -d "${REPO_DIR}/.agents/config" ]; then
-    cp -r "${REPO_DIR}/.agents/config/"* "${INSTALL_DIR}/config/"
-fi
-if [ -d "${REPO_DIR}/.agents/roles" ]; then
-    cp -r "${REPO_DIR}/.agents/roles/"* "${INSTALL_DIR}/roles/"
-fi
-if [ -d "${REPO_DIR}/.agents/templates" ]; then
-    cp -r "${REPO_DIR}/.agents/templates/"* "${INSTALL_DIR}/templates/"
-fi
-if [ -d "${REPO_DIR}/.agents/docs" ]; then
-    cp -r "${REPO_DIR}/.agents/docs/"* "${INSTALL_DIR}/docs/"
-fi
-if [ -d "${REPO_DIR}/.agents/knowledge" ]; then
-    cp -r "${REPO_DIR}/.agents/knowledge/"* "${INSTALL_DIR}/knowledge/"
-fi
-if [ -d "${REPO_DIR}/.agents/skills" ]; then
-    cp -r "${REPO_DIR}/.agents/skills/"* "${INSTALL_DIR}/skills/"
+echo -e "[*] Menyinkronkan Base Domain (config, roles, workflows, templates, docs, knowledge, skills, rules)..."
+# Upgrade-safe: file yang dikustomisasi pengguna TIDAK ditimpa (versi upstream baru ditaruh di
+# ${INSTALL_DIR}/upgrade-pending/<ts>/), file yang belum diubah diperbarui dengan backup.
+# Pratinjau tanpa mengubah apa pun: TEAM_ORCH_ASSETS_DRY_RUN=1 ./installer/install.sh
+# Paksa timpa (tetap dibackup): TEAM_ORCH_ASSETS_FORCE=1 ./installer/install.sh
+TEAM_ORCH_VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' "${REPO_DIR}/cmd/team-orch" 2>/dev/null | head -1)"
+ASSET_MAPS=()
+for d in config roles workflows templates docs knowledge skills rules; do
+    [ -d "${REPO_DIR}/.agents/${d}" ] && ASSET_MAPS+=(--map ".agents/${d}=${INSTALL_DIR}/${d}")
+done
+# Skill framework yang sudah tersalin ke Antigravity (~/.gemini/config/skills) ikut diperbarui dengan aturan yang sama.
+ANTIGRAVITY_SKILLS="$(dirname "${SKILL_DIR}")"
+for sk in "${REPO_DIR}/.agents/skills/"*/; do
+    name="$(basename "${sk}")"
+    if [ "${name}" = "team-orchestrator" ] || [ -d "${ANTIGRAVITY_SKILLS}/${name}" ]; then
+        ASSET_MAPS+=(--map ".agents/skills/${name}=${ANTIGRAVITY_SKILLS}/${name}")
+    fi
+done
+ASSET_FLAGS=()
+[ "${TEAM_ORCH_ASSETS_DRY_RUN:-0}" = "1" ] && ASSET_FLAGS+=(--dry-run)
+python3 "${REPO_DIR}/installer/sync_assets.py" --repo "${REPO_DIR}" --install-dir "${INSTALL_DIR}" \
+    --version "v${TEAM_ORCH_VERSION:-unknown}" "${ASSET_FLAGS[@]}" "${ASSET_MAPS[@]}"
+if [ "${TEAM_ORCH_ASSETS_DRY_RUN:-0}" = "1" ]; then
+    echo -e "${YELLOW}[DRY-RUN] Pratinjau selesai; tidak ada file yang diubah.${NC}"
+    exit 0
 fi
 
 # Inisialisasi default active domain ke 'base' bila belum ada
@@ -132,99 +139,31 @@ fi
 rm -f "${INSTALL_DIR}/herdr-orchestrator.py"
 rm -f "${LOCAL_BIN}/herdr-orchestrator.py"
 
-echo -e "[*] Memasang aturan global & skill Antigravity..."
-if [ -f "${REPO_DIR}/GEMINI.md" ]; then
-    cp "${REPO_DIR}/GEMINI.md" "${GLOBAL_RULES}"
+
+# ---------------------------------------------------------------------------
+# Lapisan Runtime-Agnostic (v1.3.0): rules inti, adapter, universal guard
+# ---------------------------------------------------------------------------
+echo -e "[*] Memasang aturan inti vendor-neutral, adapter runtime & universal guard..."
+mkdir -p "${INSTALL_DIR}/rules/adapters" "${INSTALL_DIR}/hooks"
+# rules/ sudah disinkronkan di atas (upgrade-safe). Hooks & CLI adalah milik framework: selalu diperbarui.
+if [ -d "${REPO_DIR}/.agents/hooks" ]; then
+    cp "${REPO_DIR}/.agents/hooks/"*.py "${INSTALL_DIR}/hooks/"
+    chmod +x "${INSTALL_DIR}/hooks/"*.py
+fi
+if [ -f "${REPO_DIR}/cmd/agent_adapters.py" ]; then
+    cp "${REPO_DIR}/cmd/agent_adapters.py" "${INSTALL_DIR}/agent_adapters.py"
 fi
 
-cat << 'SKILL_EOF' > "${SKILL_DIR}/SKILL.md"
----
-name: team-orchestrator
-description: Autonomous Multi-Agent Team Orchestrator (PM, Senior Lead Engineer/Analis, Coder, Dokumenter). Use when managing multi-agent software engineering workflows, Herdr cross-pane task delegation, strict gatekeeper code reviews, read-only Git policy, and transparent audit trails.
----
-
-# Autonomous Multi-Agent Team Orchestration
-
-Sistem orkestrator tim rekayasa perangkat lunak otonom terintegrasi dengan Herdr multi-pane dan Antigravity.
-
----
-
-## 1. Peran Tim & Hierarki
-
-1. **Project Manager (PM)** (`Tier: medium` via `.agents/config/models.yaml`):
-   - **Komunikasi Manusia**: Berdialog dengan pengguna dalam bahasa manusia yang ramah, ringkas, dan empatik.
-   - **Proactive Clarification**: Dilarang berasumsi. Jika ada ambiguitas logika bisnis atau batasan sistem, PM wajib bertanya balik ke Pengguna sebelum menyusun dokumen kebutuhan.
-   - **Output**: `tasks/<project_id>/01-requirements.md` (Wajib persetujuan Pengguna / Approval Gate).
-
-2. **Analis / Senior Lead Engineer (Tech Lead)** (`Tier: high` via `.agents/config/models.yaml`):
-   - **Audit Boilerplate**: Menyelidiki struktur direktori, konvensi penamaan, dan utilitas yang sudah ada di repositori sebelum merancang kode baru.
-   - **Technical Stewardship**: Menjaga Clean Code, keamanan (no hardcoded secrets, input sanitasi), prinsip SOLID, dan performa.
-   - **Bukan Sekadar Tes Hijau**: Unit test adalah syarat minimal, Analis wajib menilai kualitas kode dan kesesuaian kebutuhan.
-   - **Output**: `02-technical-spec.md`, `03-task-list.md`, dan `review-log.md`.
-
-3. **Coder (Software Developer)** (`Tier: medium` via `.agents/config/models.yaml`):
-   - Mengimplementasikan sub-task atomik sesuai spesifikasi teknis.
-   - Wajib menyertakan unit test menyeluruh dan menjalankannya sampai 100% *PASS*.
-   - Tidak boleh memodifikasi Git (`git add`, `git commit`, `git push` dilarang).
-
-4. **Dokumenter** (`Tier: low` via `.agents/config/models.yaml`):
-   - Menyusun dokumentasi teknis dan panduan pemakaian di folder `docs/`.
-
----
-
-## 2. Aturan Baku Sistem
-
-1. **Git Policy (CRITICAL - Read-Only)**:
-   - Seluruh agen DILARANG menjalankan `git add`, `git commit`, `git push`, `git merge`, dll.
-   - Hanya operasi inspeksi yang diperbolehkan (`git status`, `git diff`, `git log`).
-2. **Audit Trail Mandatori**:
-   - Seluruh tindakan teknis dan verifikasi keamanan wajib dicatat di `tasks/<project_id>/audit-trail.md` melalui `team-orch log`.
-   - Setiap agen wajib mengamati log audit sebelumnya sebelum bertindak untuk mencegah regresi/anomali.
-3. **Pustaka Reusable Scripts**:
-   - Skrip otomasi yang bermanfaat disimpan secara permanen di `.agents/scripts/` (atau `~/.gemini/team-orch/scripts/`), bukan skrip sekali-pakai (*scratch script*), untuk menghemat hingga 90% kuota token.
-
----
-
-## 3. Perintah CLI Utama (`team-orch`)
-
-```bash
-# Global Mission Control Dashboard (Multi-project & Worker Fleet)
-team-orch status
-
-# Status detail proyek tertentu
-team-orch status <project_id>
-
-# Mulai proyek baru
-team-orch init <project_id>
-
-# User Approval Gate
-team-orch approve <project_id>
-
-# Lihat riwayat audit trail transparan
-team-orch audit <project_id> [-n 10]
-
-# Catat aksi ke audit trail
-team-orch log <project_id> -r <role> -e <event> -d "<deskripsi>"
-
-# Generate prompt peran lengkap
-team-orch prompt <role> <project_id>
-
-# Delegasikan ke Herdr worker pane
-team-orch dispatch <role> <project_id> --pane <pane_id>
-
-# Arsipkan proyek yang tuntas
-team-orch complete <project_id>
-```
-
----
-
-## 4. Native Slash-Command Optimization & Shortcuts
-
-1. **Clean-Room Role Switch (`/new`)**: Dispatch antar-tahap otomatis memicu `/new` pada pane worker untuk mencegah polusi memori chat lama dan menghemat 60-80% kuota token.
-2. **Review Kode & Inline Comment (`/diff`)**: Saat mereview kode yang dihasilkan Coder, jalankan `/diff` dan tekan `c` untuk memberi komentar langsung pada baris kode yang ingin direvisi.
-3. **Side-Questions Tanpa Polusi (`/btw`)**: Kirim pertanyaan sampingan ke worker pane menggunakan `herdr-orch btw <pane> "<pertanyaan>"` atau `/btw <pertanyaan>`.
-4. **Penyimpanan Koreksi / Kebiasaan Baru (`/learn`)**: Gunakan `/learn` untuk menyimpan feedback atau aturan baru secara permanen.
-SKILL_EOF
+# Sinkronkan rules/skills/subagents/hooks ke setiap runtime agen yang terdeteksi
+# (Antigravity, Claude Code, Codex, Gemini CLI, Cursor, ...). Lewati dengan TEAM_ORCH_SKIP_AGENT_SYNC=1.
+if [ "${TEAM_ORCH_SKIP_AGENT_SYNC:-0}" != "1" ] && [ -x "${INSTALL_DIR}/team-orch" ]; then
+    echo -e "[*] Menyinkronkan standar team-orch ke runtime agen yang terdeteksi..."
+    "${INSTALL_DIR}/team-orch" agents sync --tool detected --scope global || \
+        echo -e "${YELLOW}[!] Sinkronisasi runtime gagal; jalankan manual: team-orch agents sync${NC}"
+elif [ -f "${REPO_DIR}/GEMINI.md" ]; then
+    # Fallback legacy: hanya aturan Antigravity
+    cp "${REPO_DIR}/GEMINI.md" "${GLOBAL_RULES}"
+fi
 
 chmod +x "${LOCAL_BIN}/team-orch" "${LOCAL_BIN}/herdr-orch" 2>/dev/null || true
 
@@ -240,5 +179,9 @@ echo -e "    • Governance & Ops  : agent-governance, devsecops-guardian, domai
 echo -e "    • Engineering & QA  : tech-lead-analyst, qa-test-specialist, ui-evidence-capture, office-document-suite"
 echo -e "    • ECC Suite Bundle  : ecc, ecc-guide, ecc-recipes (verification, TDD, context budget)"
 echo -e "    • Meta & Discovery  : .agents/meta-studio/ (upgrade & cetak biru agen/skill baru)"
+echo -e "\n${BLUE}[*] Runtime Agen (v1.3.0 Runtime-Agnostic):${NC}"
+echo -e "    • Lihat runtime        : ${YELLOW}team-orch agents list${NC}"
+echo -e "    • Sinkron/cek drift    : ${YELLOW}team-orch agents sync${NC} | ${YELLOW}team-orch agents doctor${NC}"
+echo -e "    • Worker non-agy       : ${YELLOW}team-orch init <id> --agent claude|codex|gemini|cursor${NC}"
 echo -e "\nPerintah untuk mencoba: ${YELLOW}team-orch status${NC} atau ${YELLOW}team-orch domain current${NC}"
 echo -e "Untuk menghapus kapan saja: ${CYAN}team-orch-uninstall${NC} (atau ./installer/uninstall.sh)"

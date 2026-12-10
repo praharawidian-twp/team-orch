@@ -1,0 +1,230 @@
+# ==============================================================================
+# 🔄 AGENT WORKFLOW BLUEPRINT: MONOREPO SPLIT-SERVICE SDLC (WITH UI/UX & CYCLIC LOOPS)
+# ==============================================================================
+# File: .agents/workflows/monorepo-split-service.yaml
+# Deskripsi: Alur kerja Monorepo Split-Deployment yang mengintegrasikan Principal
+#            UI/UX Designer (Web & Mobile, wajib riset referensi nyata + Grill-Me)
+#            serta siklus putar-balik (cyclic redesign/fix loops) dari Review, QA, & UAT.
+#
+# GENERIK & DOMAIN-DRIVEN: Workflow ini TIDAK meng-hardcode boilerplate, stack, atau
+# toolchain spesifik. Setiap service merujuk `boilerplate_ref` (id repository di
+# boilerplates.yaml milik DOMAIN AKTIF). Bila domain aktif tidak mendefinisikannya
+# (mis. domain 'base'), PM wajib menanyakan Pengguna saat Discovery, lalu menawarkan
+# penyimpanan keputusan tsb ke domain Pengguna (bukan ke framework).
+# ==============================================================================
+
+workflow_id: "monorepo-split-service"
+name: "Monorepo Split-Service SDLC v2 (PM -> UI/UX Grill-Me -> Spec -> Split BE/FE -> Cyclic QA)"
+description: "Alur rekayasa Monorepo Split-Deployment siklikal: PM (Scope) -> UI/UX Designer (Riset Referensi Nyata + Grill-Me User Alignment) -> Analis (Contract-First spec/ & Split Architecture) -> Coder BE -> Analis (BE Gate) -> Coder FE -> UI/UX Designer (UX Audit Gate) -> Analis (FE & Split-Deploy Gate) -> QA Engineer (Runtime & UX Validation Gate dengan loop-back ke UI/UX atau Coder) -> Dokumenter."
+version: "2.0.0"
+
+communication_policy:
+  max_peer_turns: 2
+  max_rejection_retries: 3
+  circuit_breaker: "enabled"
+  on_limit_exceeded:
+    action: "throttle_and_escalate"
+    target: "control_room"
+    severity: "ACTIONABLE"
+
+split_deployment_invariants:
+  contract_dir: "spec/"
+  isolated_services:
+    - id: "backend"
+      path: "backend/"
+      boilerplate_ref: "backend"
+      forbid_imports_from: ["frontend/"]
+    - id: "frontend"
+      path: "frontend/"
+      boilerplate_ref: "frontend"
+      forbid_imports_from: ["backend/"]
+  storage_volume:
+    path: "data/"
+    rule: "Terpisah penuh dari source code app; wajib dapat di-mount sebagai volume independen saat split-deploy."
+
+boilerplate_resolution:
+  source: "active_domain"
+  lookup: "repositories[].id di <domain>/boilerplates.yaml (team-orch domain show <domain_id>)"
+  on_missing: "ask_user"
+  ask_user_prompt: "Boilerplate/stack apa yang dipakai untuk service '<service_id>' (URL repo, branch, bahasa/framework, toolchain lint/test/build)?"
+  persist_to: "user_domain"
+  persist_hint: "Simpan keputusan Pengguna ke .agents/domains/<domain_id>/boilerplates.yaml (atau buat domain baru: team-orch domain init <domain_id> --interactive). Jangan pernah menulisnya ke workflow/framework."
+  record_in: "01-requirements.md -> ## Referensi Boilerplate Resmi"
+
+cyclic_redesign_policy:
+  description: "Alur kerja mendukung perputaran mundur (rollback/redesign loop) kapan pun ditemukan kebutuhan desain ulang atau temuan dari pengujian."
+  routes:
+    ux_or_flow_defect: "ui-ux-design"
+    architecture_or_contract_change: "contract-and-architecture"
+    backend_code_bug: "backend-development"
+    frontend_code_bug: "frontend-development"
+  cli_command: "team-orch next <project_id> --stage <target_stage_id>"
+
+stages:
+  - id: "requirement"
+    name: "Requirements, Milestone Scope & Boilerplate Alignment"
+    role: "project-manager"
+    input_artifacts: []
+    output_artifacts:
+      - "01-requirements.md"
+    gate:
+      type: "user_approval"
+      required: true
+      description: "Menunggu persetujuan pengguna atas cakupan kebutuhan bisnis sebelum masuk sesi desain UI/UX. Boilerplate tiap service (split_deployment_invariants.isolated_services[].boilerplate_ref) diresolusi dari domain aktif; bila tidak ada, tanyakan Pengguna dan tawarkan penyimpanan ke domain Pengguna (lihat boilerplate_resolution)."
+
+  - id: "ui-ux-design"
+    name: "Real-World Reference Research, Grill-Me UX Interview & Experience Spec (Web/Mobile)"
+    role: "ui-ux-designer"
+    input_artifacts:
+      - "01-requirements.md"
+    output_artifacts:
+      - "01b-ui-ux-spec.md"
+    gate:
+      type: "automatic"
+      required: false
+      description: "WAJIB mencari referensi nyata terlebih dahulu (anti-asumsi model) dan melakukan sesi interaktif Grill-Me bersama Pengguna sebelum mengunci 01b-ui-ux-spec.md."
+
+  - id: "contract-and-architecture"
+    name: "Contract-First Spec (spec/) & Split-Service Architecture"
+    role: "analyst"
+    input_artifacts:
+      - "01-requirements.md"
+      - "01b-ui-ux-spec.md"
+    output_artifacts:
+      - "02-technical-spec.md"
+      - "03-task-list.md"
+      - "spec/api-contract.openapi.yaml"
+      - "spec/arch-model.schema.json"
+    gate:
+      type: "automatic"
+      required: false
+      description: "Mengunci kontrak spec/ selaras kebutuhan bisnis (01) dan pengalaman UI/UX (01b). Dapat memutar balik ke ui-ux-design bila ditemukan kendala kelayakan teknis."
+
+  - id: "backend-development"
+    name: "Isolated Backend Implementation & Race-Safe Unit Testing"
+    role: "coder"
+    input_artifacts:
+      - "02-technical-spec.md"
+      - "03-task-list.md"
+    output_artifacts:
+      - "backend/"
+      - "review-log.md"
+    gate:
+      type: "automatic"
+      required: false
+      description: "Implementasi eksklusif di dalam backend/ berbasis boilerplate backend yang tercatat di '## Referensi Boilerplate Resmi' (01-requirements.md, diresolusi dari domain aktif), mengikuti idiom & layering boilerplate tersebut, dan penyimpanan state hanya ke data/."
+
+  - id: "backend-review"
+    name: "Backend Gatekeeper Review & Contract Compliance Audit"
+    role: "analyst"
+    input_artifacts:
+      - "01-requirements.md"
+      - "02-technical-spec.md"
+      - "review-log.md"
+    output_artifacts:
+      - "review-log.md"
+    gate:
+      type: "code_review"
+      required: true
+      on_reject:
+        loop_back_to: "backend-development"
+        redesign_loop_to: "contract-and-architecture"
+        max_retries: 3
+        escalate_to: "project-manager"
+
+  - id: "frontend-development"
+    name: "Isolated Frontend Implementation & Component/Client Testing"
+    role: "coder"
+    input_artifacts:
+      - "01b-ui-ux-spec.md"
+      - "02-technical-spec.md"
+      - "03-task-list.md"
+    output_artifacts:
+      - "frontend/"
+      - "review-log.md"
+    gate:
+      type: "automatic"
+      required: false
+      description: "Implementasi eksklusif di dalam frontend/ berbasis boilerplate frontend yang tercatat di '## Referensi Boilerplate Resmi', mematuhi penuh spesifikasi ergonomi 01b-ui-ux-spec.md dan kontrak teknis 02-technical-spec.md tanpa coupling ke backend/."
+
+  - id: "ui-ux-audit"
+    name: "UI/UX Experience, Contrast & Interaction Ergonomics Audit Gate"
+    role: "ui-ux-designer"
+    input_artifacts:
+      - "01b-ui-ux-spec.md"
+      - "review-log.md"
+    output_artifacts:
+      - "review-log.md"
+    gate:
+      type: "code_review"
+      required: true
+      description: "Mengaudit kesesuaian visual, kontras tema, ergonomi klik/navigasi, dan keterbacaan pengguna terhadap 01b-ui-ux-spec.md."
+      on_reject:
+        loop_back_to: "frontend-development"
+        redesign_loop_to: "ui-ux-design"
+        max_retries: 3
+        escalate_to: "project-manager"
+
+  - id: "frontend-and-split-review"
+    name: "Frontend Code Gatekeeper & Split-Deployment Isolation Audit"
+    role: "analyst"
+    input_artifacts:
+      - "01-requirements.md"
+      - "01b-ui-ux-spec.md"
+      - "02-technical-spec.md"
+      - "review-log.md"
+    output_artifacts:
+      - "review-log.md"
+    gate:
+      type: "code_review"
+      required: true
+      description: "Memastikan kualitas kode dengan toolchain lint/test/build milik boilerplate frontend yang disepakati (bukan toolchain asumsi), keamanan XSS, kepatuhan kontrak BE<->FE, dan zero cross-directory coupling."
+      on_reject:
+        loop_back_to: "frontend-development"
+        redesign_loop_to: "ui-ux-design"
+        max_retries: 3
+        escalate_to: "project-manager"
+
+  - id: "qa-validation"
+    name: "End-to-End Runtime, Interaction & Contract Validation Gate"
+    role: "qa-engineer"
+    input_artifacts:
+      - "01-requirements.md"
+      - "01b-ui-ux-spec.md"
+      - "02-technical-spec.md"
+      - "review-log.md"
+    output_artifacts:
+      - "qa-test-report.md"
+    gate:
+      type: "code_review"
+      required: true
+      description: "Menguji kontrak runtime API & skenario interaksi pengguna. Jika ditemukan isu UX/desain, alur berputar kembali ke ui-ux-design; jika bug implementasi, kembali ke frontend/backend-development."
+      on_reject:
+        loop_back_to: "frontend-development"
+        backend_loop_to: "backend-development"
+        redesign_loop_to: "ui-ux-design"
+        max_retries: 3
+        escalate_to: "project-manager"
+
+  - id: "documentation"
+    name: "Architecture Docs & Split-Deployment Runbook"
+    role: "documenter"
+    input_artifacts:
+      - "01-requirements.md"
+      - "01b-ui-ux-spec.md"
+      - "02-technical-spec.md"
+      - "review-log.md"
+      - "qa-test-report.md"
+    output_artifacts:
+      - "docs/"
+    gate:
+      type: "automatic"
+      required: false
+
+# 📌 STANDAR FRAMEWORK:
+# 1. Setelah tahap documentation selesai, proyek otomatis masuk ke status READY_FOR_SIGN_OFF.
+# 2. Jika saat UAT Manusia ditemukan kebutuhan desain ulang UI/UX atau perbaikan fitur,
+#    alur dapat diputar balik kapan saja menggunakan:
+#    👉 team-orch next <project_id> --stage ui-ux-design (atau stage terkait)
+# 3. Pengarsipan final hanya dapat dilakukan oleh Pengguna di Control Room melalui:
+#    👉 team-orch complete <project_id>

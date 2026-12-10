@@ -2,7 +2,7 @@
 name: qa-test-specialist
 version: 1.1.0
 description: >-
-  Comprehensive QA & Test Automation Specialist Protocol. Governs runtime API contract testing, 4-dimensional test matrix (positive, negative/boundary, idempotency/state preservation, security/race condition), Bruno CLI execution, sandbox entity isolation, deterministic verification scripts, mandatory Analyst Review Loop, and UAT validation triage.
+  Comprehensive QA & Test Automation Specialist Protocol. Governs runtime API contract testing, 4-dimensional test matrix (positive, negative/boundary, idempotency/state preservation, security/race condition), user/domain-selected QA tool execution, sandbox entity isolation, deterministic verification scripts, mandatory Analyst Review Loop, and UAT validation triage.
 author: Meta-Studio Platform Engineering
 tags: [qa, testing, api-contract, automation, validation-gate, uat-triage]
 ---
@@ -23,8 +23,8 @@ Sebelum memulai tahapan pengujian, QA Engineer wajib memastikan ketersediaan lin
 - [ ] Tersedia tool pendukung otomasi pengujian di PATH:
   - `python3` (untuk menjalankan skrip verifikasi laporan deterministik).
   - `curl` / HTTP client CLI (untuk black-box probing).
-  - Bruno CLI (`bru`) atau script runner terkait (jika menggunakan koleksi Bruno).
-  - Go toolchain dengan race detector (`go test -race`) jika proyek berbasis Go.
+  - CLI tool QA yang dipilih Pengguna/domain (mis. Bruno `bru`, Newman, Playwright, Cucumber, atau native test runner).
+  - Toolchain bahasa proyek beserta race/concurrency detector bila tersedia (mis. `go test -race` untuk Go).
 - [ ] Konfigurasi test environment diatur ke mode Sandbox (menggunakan mock, database test, atau kredensial non-produksi).
 
 ---
@@ -36,7 +36,7 @@ Sebelum memulai tahapan pengujian, QA Engineer wajib memastikan ketersediaan lin
    - Seluruh artefak pengujian disimpan di berkas lokal workspace.
 2. **Koleksi Terisolasi (Dev vs QA Collection Segregation)**:
    - Dilarang mencampuradukkan koleksi otomasi QA dengan koleksi dev harian milik developer.
-   - Seluruh suite otomasi QA disimpan di direktori terdedikasi: `bruno/qa-suite/` atau `tests/qa/`.
+   - Seluruh suite otomasi QA disimpan di direktori suite QA yang disepakati (dari domain aktif atau keputusan Pengguna; default netral `tests/qa/`).
 3. **Mandatory Analyst Review Loop (Sejajar dengan Coder)**:
    - QA Engineer **WAJIB** mengajukan `tasks/<project_id>/qa-test-report.md` kepada **Analis (Senior Lead Engineer)** untuk diaudit relevansinya dengan kondisi lapangan (*Field-Realism Audit*).
    - Dilarang meloloskan pengujian ke UAT tanpa adanya tanda tangan persetujuan resmi (`APPROVED`) dari Analis di Bagian 7 Laporan QA.
@@ -166,7 +166,7 @@ Hanya dijalankan jika Manusia di Control Room secara eksplisit meminta pengujian
 - Agen menunggu konfirmasi jawaban dari Manusia di Control Room.
 
 #### Langkah 2.2: Pembangunan Suite Otomasi & Eksekusi
-- Bangun koleksi otomasi (misal di `bruno/qa-suite/` atau direktori runner terkait) sesuai jawaban Manusia.
+- Bangun koleksi otomasi sesuai jawaban Manusia (lokasi mengikuti tool terpilih, mis. `tests/qa/`). Tawarkan penyimpanan pilihan tool & lokasi ke domain Pengguna agar proyek berikutnya tidak perlu ditanya ulang.
 - Eksekusi suite otomasi pengujian runtime.
 - Simpan seluruh assertion log dan output di **`docs/qa/evidence/automation/`**.
 
@@ -196,7 +196,7 @@ Hanya dijalankan jika Manusia di Control Room meminta pengujian Regresi:
 
 ## 6. Output Deliverables
 1. `tasks/<project_id>/qa-test-report.md`: Laporan komprehensif 7 bab berstandar enterprise (memuat Matriks Triage Bagian 6 dan Sign-Off Analis Bagian 7).
-2. `bruno/qa-suite/`: Kumpulan berkas otomasi uji independen yang dapat direproduksi kapan saja.
+2. Suite QA (lokasi yang disepakati, mis. `tests/qa/`): Kumpulan berkas otomasi uji independen yang dapat direproduksi kapan saja.
 
 ---
 

@@ -78,10 +78,15 @@ else
 fi
 
 # 7. Check global rules
-if grep -q "Strict Git Policy" "${HOME}/.gemini/GEMINI.md" 2>/dev/null; then
-    echo -e "${GREEN}[PASS] Aturan global (Git Read-Only, Tech Lead, dll) aktif di ~/.gemini/GEMINI.md${NC}"
+#    v1.3.0+: aturan dirender dari rules/core.md sebagai managed block (team-orch:begin) berbahasa Indonesia.
+#    "Strict Git Policy" tetap diterima untuk instalasi lama (<= v1.2.x).
+GLOBAL_RULES_FILE="${HOME}/.gemini/GEMINI.md"
+if grep -q "<!-- team-orch:begin" "${GLOBAL_RULES_FILE}" 2>/dev/null && grep -q "Kebijakan Git Read-Only" "${GLOBAL_RULES_FILE}" 2>/dev/null; then
+    echo -e "${GREEN}[PASS] Aturan global team-orch (managed block, Kebijakan Git Read-Only) aktif di ~/.gemini/GEMINI.md${NC}"
+elif grep -q "Strict Git Policy" "${GLOBAL_RULES_FILE}" 2>/dev/null; then
+    echo -e "${GREEN}[PASS] Aturan global (format lama, Strict Git Policy) aktif di ~/.gemini/GEMINI.md${NC}"
 else
-    echo -e "${RED}[FAIL] Aturan Strict Git Policy tidak ditemukan di ~/.gemini/GEMINI.md.${NC}"
+    echo -e "${RED}[FAIL] Aturan Kebijakan Git Read-Only / Strict Git Policy tidak ditemukan di ~/.gemini/GEMINI.md.${NC}"
     FAIL=1
 fi
 

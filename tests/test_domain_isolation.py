@@ -117,6 +117,50 @@ class TestDomainIsolation(unittest.TestCase):
         self.assertEqual(res_sync.returncode, 0, res_sync.stderr)
         self.assertTrue((self.home_dir / ".gemini" / "team-orch" / "domains" / "acme-corp" / "domain.yaml").is_file())
 
+    def test_02b_knowledge_approve_revoke_never_leak_domain_into_base_registry(self):
+        """Regresi: approve/revoke dulu menulis registry base dari katalog gabungan (base + domain aktif)
+        beserta field internal _source/_knowledge_dir (path absolut lokal)."""
+        sys.path.insert(0, str(REPO_ROOT / "cmd"))
+        from comm_io import load_simple_yaml
+
+        base_reg = self.ws_dir / ".agents" / "knowledge" / "registry.yaml"
+        base_ids_before = [i["id"] for i in load_simple_yaml(base_reg)["knowledge_catalog"]]
+
+        self.assertEqual(self._run_orch("domain", "init", "acme-corp", "--org", "Acme Corp").returncode, 0)
+        dom_dir = self.ws_dir / ".agents" / "domains" / "acme-corp" / "knowledge"
+        (dom_dir / "topics" / "acme-secrets-sop.md").write_text("# Acme SOP\n", encoding="utf-8")
+        (dom_dir / "registry.yaml").write_text(
+            'knowledge_catalog:\n'
+            '  - id: "acme-secrets-sop"\n'
+            '    title: "Acme Internal SOP"\n'
+            '    file: "topics/acme-secrets-sop.md"\n'
+            '    access: "*"\n'
+            '    summary: "SOP internal Acme Corp"\n',
+            encoding="utf-8",
+        )
+        self.assertEqual(self._run_orch("domain", "use", "acme-corp").returncode, 0)
+        self.assertIn("acme-secrets-sop", self._run_orch("knowledge", "list").stdout)
+
+        def assert_base_clean():
+            text = base_reg.read_text(encoding="utf-8")
+            self.assertNotIn("acme-secrets-sop", text)
+            self.assertNotIn("_source", text)
+            self.assertNotIn("_knowledge_dir", text)
+            self.assertNotIn(str(self.tmp_root), text)
+
+        self.assertEqual(self._run_orch("knowledge", "draft", "generic-topic").returncode, 0)
+        res = self._run_orch("knowledge", "approve", "generic-topic", "--access", "*")
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        assert_base_clean()
+        ids = [i["id"] for i in load_simple_yaml(base_reg)["knowledge_catalog"]]
+        self.assertEqual(ids, base_ids_before + ["generic-topic"])
+
+        res = self._run_orch("knowledge", "reject", "generic-topic")
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        assert_base_clean()
+        ids = [i["id"] for i in load_simple_yaml(base_reg)["knowledge_catalog"]]
+        self.assertEqual(ids, base_ids_before)
+
     def test_03_project_domain_mismatch_guard_prevents_hallucination(self):
         # Initialize two distinct domains
         self._run_orch("domain", "init", "acme-corp", "--org", "Acme Corp")

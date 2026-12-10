@@ -1,0 +1,315 @@
+{
+  "schema_version": "1.0.0",
+  "_doc": "Registry runtime agen AI untuk team-orch (vendor-neutral). Dibaca oleh 'team-orch agents' (sinkronisasi rules/skills/roles/hooks) dan 'herdr-orch' (meluncurkan worker pane). Path mendukung '~' dan '{TEAM_ORCH_HOME}'. Override per workspace: .agents/config/agent-runtimes.json; global: ~/.gemini/team-orch/config/agent-runtimes.json.",
+  "default_worker_agent": "agy",
+  "canonical_rules": "rules/core.md",
+  "_skill_sources_doc": "Urutan sumber skill untuk scope global (yang pertama memiliki SKILL.md dipakai). Salinan Antigravity didahulukan agar semua runtime berbagi satu salinan fisik (termasuk kustomisasi domain).",
+  "skill_sources": [
+    "~/.gemini/config/skills",
+    "{TEAM_ORCH_HOME}/skills"
+  ],
+  "shared_skills": [
+    "team-orchestrator",
+    "team-orch-roles",
+    "agent-governance",
+    "herdr-orchestrator",
+    "tech-lead-analyst",
+    "qa-test-specialist",
+    "devsecops-guardian",
+    "domain-onboarding",
+    "office-document-suite",
+    "ui-evidence-capture"
+  ],
+  "runtimes": {
+    "agy": {
+      "display_name": "Antigravity (agy)",
+      "detect": {
+        "binaries": [
+          "agy",
+          "agy-auto"
+        ],
+        "paths": [
+          "~/.gemini/antigravity"
+        ]
+      },
+      "rules": {
+        "global": "~/.gemini/GEMINI.md",
+        "project": "GEMINI.md",
+        "addendum": "rules/adapters/agy.md",
+        "legacy_signatures": [
+          "# Agent Rules: Herdr Orchestration & Adaptive Model Auto-Switching"
+        ]
+      },
+      "skills": {
+        "global": "~/.gemini/config/skills",
+        "project": ".agents/skills",
+        "mode": "copy"
+      },
+      "subagents": null,
+      "hooks": {
+        "format": "antigravity",
+        "global": "~/.gemini/config/hooks.json",
+        "style": "antigravity_named"
+      },
+      "worker": {
+        "herdr_kind": "agy",
+        "launch_args": [
+          "--dangerously-skip-permissions",
+          "--model",
+          "{model}"
+        ],
+        "fallback_command": "agy-auto --model {model}",
+        "model_source": "models.yaml",
+        "slash": {
+          "reset": "/new",
+          "compact": "/compact",
+          "model": "/model {model}"
+        }
+      }
+    },
+    "claude": {
+      "display_name": "Claude Code",
+      "detect": {
+        "binaries": [
+          "claude"
+        ],
+        "paths": [
+          "~/.claude"
+        ]
+      },
+      "rules": {
+        "global": "~/.claude/CLAUDE.md",
+        "project": "CLAUDE.md",
+        "addendum": "rules/adapters/claude.md",
+        "legacy_signatures": [
+          "# team-orch Framework Rules (Claude Code)"
+        ]
+      },
+      "skills": {
+        "global": "~/.claude/skills",
+        "project": ".claude/skills",
+        "mode": "symlink"
+      },
+      "subagents": {
+        "global": "~/.claude/agents",
+        "project": ".claude/agents",
+        "format": "claude_md"
+      },
+      "hooks": {
+        "format": "claude",
+        "global": "~/.claude/settings.json",
+        "project": ".claude/settings.json",
+        "style": "claude_settings",
+        "matcher": "Bash|Write|Edit|MultiEdit|NotebookEdit|Read",
+        "permissions_deny": [
+          "Bash(git add:*)",
+          "Bash(git commit:*)",
+          "Bash(git push:*)",
+          "Bash(git merge:*)",
+          "Bash(git rebase:*)",
+          "Bash(git reset:*)",
+          "Bash(git tag:*)",
+          "Bash(team-orch approve:*)",
+          "Bash(team-orch complete:*)",
+          "Bash(team-orch knowledge approve:*)"
+        ]
+      },
+      "worker": {
+        "herdr_kind": "claude",
+        "launch_args": [
+          "--model",
+          "{model}"
+        ],
+        "fallback_command": "claude --model {model}",
+        "model_source": "tier_models",
+        "tier_models": {
+          "low": "haiku",
+          "medium": "sonnet",
+          "high": "opus"
+        },
+        "slash": {
+          "reset": "/clear",
+          "compact": "/compact",
+          "model": "/model {model}"
+        }
+      }
+    },
+    "codex": {
+      "display_name": "OpenAI Codex CLI",
+      "detect": {
+        "binaries": [
+          "codex"
+        ],
+        "paths": [
+          "~/.codex"
+        ]
+      },
+      "rules": {
+        "global": "~/.codex/AGENTS.md",
+        "project": "AGENTS.md",
+        "addendum": "rules/adapters/codex.md",
+        "legacy_signatures": [
+          "# Multi-Agent Coordination & Herdr Rules"
+        ]
+      },
+      "skills": {
+        "global": "~/.codex/skills",
+        "project": ".codex/skills",
+        "mode": "symlink"
+      },
+      "subagents": null,
+      "hooks": {
+        "format": "codex",
+        "global": "~/.codex/hooks.json",
+        "project": ".codex/hooks.json",
+        "style": "claude_like_hooks_json"
+      },
+      "worker": {
+        "herdr_kind": "codex",
+        "launch_args": [
+          "-m",
+          "{model}"
+        ],
+        "fallback_command": "codex -m {model}",
+        "model_source": "tier_models",
+        "tier_models": {
+          "low": "gpt-5.4-mini",
+          "medium": "gpt-5.5",
+          "high": "gpt-5.5"
+        },
+        "slash": {
+          "reset": "/new",
+          "compact": "/compact",
+          "model": null
+        }
+      }
+    },
+    "gemini": {
+      "display_name": "Gemini CLI",
+      "detect": {
+        "binaries": [
+          "gemini"
+        ],
+        "paths": []
+      },
+      "rules": {
+        "global": "~/.gemini/GEMINI.md",
+        "project": "GEMINI.md",
+        "addendum": "rules/adapters/gemini.md",
+        "legacy_signatures": [
+          "# Agent Rules: Herdr Orchestration & Adaptive Model Auto-Switching"
+        ]
+      },
+      "skills": {
+        "global": "~/.gemini/skills",
+        "project": ".gemini/skills",
+        "mode": "symlink"
+      },
+      "subagents": null,
+      "hooks": {
+        "format": "gemini",
+        "global": "~/.gemini/settings.json",
+        "project": ".gemini/settings.json",
+        "style": "gemini_settings",
+        "matcher": "run_shell_command|write_file|replace|read_file",
+        "_note": "Skema hook Gemini CLI (BeforeTool) belum diverifikasi di mesin ini; dipasang hanya bila 'gemini' terdeteksi."
+      },
+      "worker": {
+        "herdr_kind": "gemini",
+        "launch_args": [
+          "-m",
+          "{model}"
+        ],
+        "fallback_command": "gemini -m {model}",
+        "model_source": "tier_models",
+        "tier_models": {
+          "low": "gemini-2.5-flash-lite",
+          "medium": "gemini-2.5-flash",
+          "high": "gemini-2.5-pro"
+        },
+        "slash": {
+          "reset": "/clear",
+          "compact": "/compress",
+          "model": null
+        }
+      }
+    },
+    "cursor": {
+      "display_name": "Cursor (IDE agent & cursor-agent CLI)",
+      "detect": {
+        "binaries": [
+          "cursor-agent",
+          "cursor"
+        ],
+        "paths": [
+          "~/.cursor",
+          "/Applications/Cursor.app"
+        ]
+      },
+      "rules": {
+        "global": null,
+        "project": ".cursor/rules/team-orch.mdc",
+        "addendum": "rules/adapters/cursor.md",
+        "frontmatter": "---\ndescription: team-orch multi-agent framework rules\nalwaysApply: true\n---\n",
+        "legacy_signatures": [],
+        "_note": "Cursor tidak punya file rules global; User Rules diatur di Settings. Cursor juga membaca AGENTS.md di root proyek."
+      },
+      "skills": null,
+      "subagents": null,
+      "hooks": {
+        "format": "cursor",
+        "global": "~/.cursor/hooks.json",
+        "project": ".cursor/hooks.json",
+        "style": "cursor_hooks",
+        "events": [
+          "beforeShellExecution",
+          "beforeReadFile"
+        ]
+      },
+      "worker": {
+        "herdr_kind": "cursor",
+        "launch_args": [
+          "--model",
+          "{model}"
+        ],
+        "fallback_command": "cursor-agent --model {model}",
+        "model_source": "tier_models",
+        "tier_models": {
+          "low": "auto",
+          "medium": "auto",
+          "high": "auto"
+        },
+        "slash": {
+          "reset": "/new-chat",
+          "compact": null,
+          "model": null
+        }
+      }
+    },
+    "generic": {
+      "display_name": "Agen lain yang membaca AGENTS.md (opencode, Windsurf, Copilot, Amp, Kilo, dll.)",
+      "detect": {
+        "binaries": [
+          "opencode",
+          "amp",
+          "kilo",
+          "droid",
+          "copilot"
+        ],
+        "paths": []
+      },
+      "rules": {
+        "global": null,
+        "project": "AGENTS.md",
+        "addendum": "rules/adapters/generic.md",
+        "legacy_signatures": [
+          "# Multi-Agent Coordination & Herdr Rules"
+        ]
+      },
+      "skills": null,
+      "subagents": null,
+      "hooks": null,
+      "worker": null
+    }
+  }
+}

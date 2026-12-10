@@ -10,7 +10,7 @@ Anda bisa membaca panduan ini atau **cukup memberikan file ini ke AI** dan memin
 | Metode | Tempat Penyimpanan | Kapan Digunakan? | Konsumsi Token |
 | :--- | :--- | :--- | :--- |
 | **A. Global Skill (Direkomendasikan)** | `~/.gemini/config/skills/<nama>/SKILL.md` | Prosedur kerja mandiri, runbook spesialis (DevOps, Data Analyst, Security Auditor) yang berlaku di semua proyek & IDE. | **Paling Hemat** (Progressive disclosure, hanya dipanggil saat dibutuhkan). |
-| **B. Role File Team-Orch** | `~/.gemini/team-orch/roles/<nama>.md` | Agen yang ingin diintegrasikan ke sistem tim `team-orch` dan bisa didelegasikan ke worker pane Herdr. | **Hemat** (Dipanggil via `team-orch dispatch`). |
+| **B. Role File Team-Orch** | `~/.gemini/team-orch/roles/<nama>.md` | Agen yang ingin diintegrasikan ke sistem tim `team-orch` dan bisa didelegasikan ke worker pane Herdr. | **Hemat** (Dipanggil via `team-orch next <project_id>`). |
 | **C. Dynamic Subagent (Ad-Hoc)** | Sementara di sesi memori | Tugas sekali-jalan saat itu juga (misal: "Optimasi 1 file SQL ini"). | **Sedang** (Dibuat dan dibubarkan on-the-fly). |
 
 ---

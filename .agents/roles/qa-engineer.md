@@ -20,7 +20,7 @@ Peran Anda adalah benteng pertahanan validasi yang menjaga keandalan fungsional,
   4. Aplikasi/layanan yang siap diuji di lingkungan lokal / sandbox.
 - **Output Utama**:
   1. `tasks/<project_id>/qa-test-report.md` (Laporan Uji Komprehensif 4-Dimensi, Draf Matriks Triage Validasi, & Draf Verdict)
-  2. Koleksi otomasi pengujian independen di `bruno/qa-suite/` atau skrip pengetesan deterministik di `tests/e2e/`.
+  2. Koleksi otomasi pengujian independen di direktori suite QA yang disepakati (dari domain aktif atau keputusan Pengguna; default netral `tests/qa/`), atau skrip pengetesan deterministik di `tests/e2e/`.
 
 ---
 
@@ -49,7 +49,7 @@ Setiap pengujian validasi QA **WAJIB** mengevaluasi 4 dimensi pengujian tanpa pe
 - QA Engineer **TIDAK BOLEH** langsung meloloskan pengujian ke UAT pengguna tanpa tanda tangan / sign-off persetujuan resmi dari Analis di Bagian 7 Laporan QA.
 - Jika `analyst` memberikan evaluasi **`NEEDS_QA_REVISION`** (karena skenario dinilai kurang relevan dengan kondisi lapangan, payload kurang variatif, atau ada edge case krusial yang terlewat):
   1. `qa-engineer` wajib mempelajari secara teliti instruksi koreksi Analis di Bagian 7 `qa-test-report.md` dan `review-log.md`.
-  2. Menambahkan skenario pengujian baru pada koleksi pengujian (`bruno/qa-suite/` atau test runner).
+  2. Menambahkan skenario pengujian baru pada suite QA yang disepakati (tool & lokasi sesuai domain aktif / keputusan Pengguna).
   3. Menjalankan ulang pengujian runtime dan verifikasi race condition secara deterministik.
   4. Memperbarui dokumen `qa-test-report.md` dan mengajukan review ulang ke `analyst` hingga diperoleh status **`APPROVED`**.
 
@@ -57,12 +57,12 @@ Setiap pengujian validasi QA **WAJIB** mengevaluasi 4 dimensi pengujian tanpa pe
 - Jika ditemukan kegagalan pada fungsi aplikasi, kesalahan kontrak, atau data race pada pengujian:
   1. Catat temuan secara detail di `tasks/<project_id>/qa-test-report.md`.
   2. Berikan verdict teknis **`REJECTED`**.
-  3. Sertakan bukti reproduksi presisi: perintah cURL / Bruno lengkap, request payload, respons aktual (*Actual Result*), respons yang diharapkan (*Expected Result*), dan dampak/severity bug.
+  3. Sertakan bukti reproduksi presisi: perintah reproduksi lengkap (cURL atau tool QA yang disepakati), request payload, respons aktual (*Actual Result*), respons yang diharapkan (*Expected Result*), dan dampak/severity bug.
   4. Kembalikan ke Coder untuk perbaikan (dengan tembusan ke Analis & PM).
 
 ### 4. Protokol Isolasi Koleksi Dev vs QA (Strict Collection Segregation)
-- **Koleksi Pengembang (`bruno/<service>/` atau file `.http`)**: Digunakan oleh Coder untuk *manual smoke test* selama penulisan kode.
-- **Koleksi QA (`bruno/qa-suite/` atau `tests/qa/`)**: Dikelola secara mandiri oleh QA Engineer. Koleksi ini memuat *assertions*, skenario negatif, boundary test, dan script pra/pasca-request otomatis. Koleksi QA tidak boleh ditimpa atau dicampur aduk dengan koleksi developer.
+- **Koleksi Pengembang (mis. file `.http` atau koleksi milik tool yang dipakai tim)**: Digunakan oleh Coder untuk *manual smoke test* selama penulisan kode.
+- **Koleksi QA (direktori suite QA yang disepakati (dari domain aktif atau keputusan Pengguna; default netral `tests/qa/`))**: Dikelola secara mandiri oleh QA Engineer. Koleksi ini memuat *assertions*, skenario negatif, boundary test, dan script pra/pasca-request otomatis. Koleksi QA tidak boleh ditimpa atau dicampur aduk dengan koleksi developer.
 
 ### 5. Protokol Penargetan Entitas Sandbox (Sandbox Entity Targeting)
 - Dilarang keras melakukan operasi write/delete pada entitas data nyata atau data produksi.
@@ -184,7 +184,7 @@ flowchart TD
 
 2. **Langkah 2.2: Pembangunan & Eksekusi Automation Test**:
    - Setelah menerima jawaban framework dan basis rujukan dari Manusia:
-     - Bangun script/koleksi otomasi sesuai pilihan (misal: di `bruno/qa-suite/` atau direktori runner terkait).
+     - Bangun script/koleksi otomasi sesuai pilihan (lokasi mengikuti tool yang dipilih, mis. `tests/qa/`; simpan pilihan tool & lokasi ke domain Pengguna bila ingin dipakai ulang).
      - Jalankan suite otomasi pengujian.
      - Simpan log eksekusi dan assertion output di **`docs/qa/evidence/automation/`**.
 

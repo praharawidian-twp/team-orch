@@ -54,7 +54,74 @@ except ImportError:
         sync_model_config_from_runtime,
     )
 
-VERSION = "0.5.0"
+try:
+    import agent_adapters  # Runtime-agnostic worker registry (team-orch v1.3.0)
+except ImportError:  # pragma: no cover
+    agent_adapters = None
+
+VERSION = "0.6.0"
+_DEFAULT_SLASH = {"reset": "/new", "compact": "/compact", "model": "/model {model}"}
+
+
+def resolve_pane_agent(target_pane: Optional[str] = None, explicit: Optional[str] = None) -> str:
+    """Runtime agen untuk pane: --agent > state pane > TEAM_ORCH_WORKER_AGENT > registry default (agy)."""
+    if explicit:
+        return explicit.strip().lower()
+    if target_pane:
+        st = load_pane_state().get(target_pane, {}) or {}
+        if st.get("active_agent"):
+            return str(st["active_agent"])
+    if agent_adapters is not None:
+        try:
+            return agent_adapters.resolve_worker_agent(None, find_workspace_root())
+        except Exception:
+            pass
+    return os.environ.get("TEAM_ORCH_WORKER_AGENT", "agy").strip().lower() or "agy"
+
+
+def agent_slash(agent: str, action: str, model: Optional[str] = None) -> Optional[str]:
+    """Slash command lifecycle sesuai runtime (None = tidak didukung runtime tsb)."""
+    if agent_adapters is not None:
+        try:
+            return agent_adapters.slash_for(agent, action, model, find_workspace_root())
+        except Exception:
+            pass
+    tmpl = _DEFAULT_SLASH.get(action)
+    return tmpl.replace("{model}", model or "") if tmpl else None
+
+
+def resolve_agent_model(agent: str, tier_or_model: Optional[str]) -> Optional[str]:
+    """Tier/model -> model id untuk runtime. agy memakai models.yaml; runtime lain memakai tier_models."""
+    if not tier_or_model:
+        return None
+    ws = find_workspace_root()
+    if agent == "agy" or agent_adapters is None:
+        val = str(tier_or_model).strip()
+        return resolve_model_for_tier(val.lower(), workspace_root=ws) if val.lower() in ("low", "medium", "high") else val
+    return agent_adapters.resolve_worker_model(
+        agent, tier_or_model, agy_resolver=lambda t: resolve_model_for_tier(t, workspace_root=ws), workspace=ws)
+
+
+def launch_agent_in_pane(pane_id: str, agent: str, model: Optional[str]) -> bool:
+    """Luncurkan runtime agen di pane: `herdr agent start --kind <kind>` lalu fallback send-text."""
+    if agent == "agy" or agent_adapters is None:
+        agy_model = model or resolve_model_for_tier("medium", workspace_root=find_workspace_root())
+        start_cmd = ["agent", "start", f"worker-{pane_id.replace(':', '_')}", "--kind", "agy", "--pane", pane_id,
+                     "--", "--dangerously-skip-permissions", "--model", agy_model]
+        code_start, _, _ = run_herdr_cmd(start_cmd, timeout=30)
+        if code_start != 0:
+            agy_bin = resolve_cmd("agy-auto") or "agy"
+            run_herdr_cmd(["pane", "send-text", pane_id, f"{shlex.quote(agy_bin)} --model {agy_model}\n"])
+        return code_start == 0
+    spec = agent_adapters.build_launch(agent, model, find_workspace_root())
+    start_cmd = ["agent", "start", f"worker-{pane_id.replace(':', '_')}", "--kind", spec["herdr_kind"],
+                 "--pane", pane_id]
+    if spec["args"]:
+        start_cmd += ["--"] + spec["args"]
+    code_start, _, _ = run_herdr_cmd(start_cmd, timeout=60)
+    if code_start != 0 and spec.get("fallback_command"):
+        run_herdr_cmd(["pane", "send-text", pane_id, spec["fallback_command"] + "\n"])
+    return code_start == 0
 
 def find_workspace_root() -> Path:
     cwd = Path.cwd().resolve()
@@ -301,9 +368,12 @@ def send_btw_question(target_pane: str, question: str) -> Dict[str, Any]:
     }
 
 
-def compact_pane(target_pane: str) -> Dict[str, Any]:
-    """Manually send /compact to target pane to reduce context window."""
-    code, stdout, stderr = send_slash_command(target_pane, "/compact")
+def compact_pane(target_pane: str, agent: Optional[str] = None) -> Dict[str, Any]:
+    """Manually send /compact (or runtime equivalent) to target pane to reduce context window."""
+    cmd = agent_slash(resolve_pane_agent(target_pane, agent), "compact")
+    if not cmd:
+        return {"status": "unsupported", "pane_id": target_pane, "action": "compact"}
+    code, stdout, stderr = send_slash_command(target_pane, cmd)
     if code != 0:
         return {"status": "error", "pane_id": target_pane, "error": stderr or stdout}
     state = load_pane_state()
@@ -313,9 +383,12 @@ def compact_pane(target_pane: str) -> Dict[str, Any]:
     return {"status": "success", "pane_id": target_pane, "action": "compact"}
 
 
-def reset_pane(target_pane: str) -> Dict[str, Any]:
-    """Manually send /new to target pane for clean-room role reset."""
-    code, stdout, stderr = send_slash_command(target_pane, "/new")
+def reset_pane(target_pane: str, agent: Optional[str] = None) -> Dict[str, Any]:
+    """Manually send /new (or runtime equivalent, e.g. /clear) to target pane for clean-room role reset."""
+    cmd = agent_slash(resolve_pane_agent(target_pane, agent), "reset")
+    if not cmd:
+        return {"status": "unsupported", "pane_id": target_pane, "action": "reset"}
+    code, stdout, stderr = send_slash_command(target_pane, cmd)
     if code != 0:
         return {"status": "error", "pane_id": target_pane, "error": stderr or stdout}
     state = load_pane_state()
@@ -326,11 +399,15 @@ def reset_pane(target_pane: str) -> Dict[str, Any]:
     return {"status": "success", "pane_id": target_pane, "action": "reset"}
 
 
-def switch_pane_model(target_pane: str, model: str) -> Dict[str, Any]:
+def switch_pane_model(target_pane: str, model: str, agent: Optional[str] = None) -> Dict[str, Any]:
     """Manually send /model <model> to switch active model on target pane (supports tier names)."""
-    ws = find_workspace_root()
-    resolved_model = resolve_model_for_tier(model, workspace_root=ws) if str(model).strip().lower() in ("low", "medium", "high") else model
-    code, stdout, stderr = send_slash_command(target_pane, f"/model {resolved_model}")
+    agent_id = resolve_pane_agent(target_pane, agent)
+    resolved_model = resolve_agent_model(agent_id, model)
+    cmd = agent_slash(agent_id, "model", resolved_model)
+    if not cmd:
+        return {"status": "unsupported", "pane_id": target_pane, "action": "switch-model", "agent": agent_id,
+                "hint": f"Runtime '{agent_id}' tidak mendukung ganti model via slash; luncurkan ulang worker dengan model target."}
+    code, stdout, stderr = send_slash_command(target_pane, cmd)
     if code != 0:
         return {"status": "error", "pane_id": target_pane, "error": stderr or stdout}
     state = load_pane_state()
@@ -531,7 +608,8 @@ def list_topology(workspace_id: Optional[str] = None) -> Dict[str, Any]:
     }
 
 
-def ensure_worker_pane(direction: str = "right", model: Optional[str] = None, force_new: bool = False) -> Dict[str, Any]:
+def ensure_worker_pane(direction: str = "right", model: Optional[str] = None, force_new: bool = False,
+                       agent: Optional[str] = None) -> Dict[str, Any]:
     """
     Ensure a worker pane exists in the current workspace.
     If force_new is False and a sibling pane is available, reuse it.
@@ -577,17 +655,29 @@ def ensure_worker_pane(direction: str = "right", model: Optional[str] = None, fo
                 new_pane_id = p["pane_id"]
                 break
 
-    # If model is requested, optionally initialize an agy-auto session in the new pane
-    if new_pane_id and model:
+    agent_id = resolve_pane_agent(None, agent)
+    launched_model = None
+    # If model is requested (agy) or a non-agy runtime is chosen, initialize the agent session in the new pane
+    if new_pane_id and (model or agent_id != "agy"):
         ws = find_workspace_root()
-        resolved_init_model = resolve_model_for_tier(model, workspace_root=ws) if str(model).strip().lower() in ("low", "medium", "high") else model
         time.sleep(0.5)
-        agy_bin = resolve_cmd("agy-auto")
-        run_herdr_cmd(["pane", "send-text", new_pane_id, f"{shlex.quote(agy_bin)} --model {resolved_init_model}\n"])
+        if agent_id == "agy":
+            resolved_init_model = resolve_model_for_tier(model, workspace_root=ws) if str(model).strip().lower() in ("low", "medium", "high") else model
+            agy_bin = resolve_cmd("agy-auto")
+            run_herdr_cmd(["pane", "send-text", new_pane_id, f"{shlex.quote(agy_bin)} --model {resolved_init_model}\n"])
+            launched_model = resolved_init_model
+        else:
+            launched_model = resolve_agent_model(agent_id, model or "medium")
+            launch_agent_in_pane(new_pane_id, agent_id, launched_model)
+        state = load_pane_state()
+        state.setdefault(new_pane_id, {}).update({"active_agent": agent_id, "active_model": launched_model})
+        save_pane_state(state)
 
     return {
         "status": "created",
         "pane_id": new_pane_id,
+        "agent": agent_id,
+        "model": launched_model,
         "direction": direction,
         "cwd": cwd,
         "message": f"Created new worker pane {new_pane_id} with direction {direction}."
@@ -606,7 +696,8 @@ def delegate_task(
     auto_compact_threshold: int = 3,
     timeout_ms: int = 120000,
     wait_settled: bool = False,
-    allow_self: bool = False
+    allow_self: bool = False,
+    agent: Optional[str] = None
 ) -> Dict[str, Any]:
 
     """
@@ -669,6 +760,18 @@ def delegate_task(
     if role:
         role_tier, role_model = resolve_role_tier_and_model(role, workspace_root=ws)
 
+    # Runtime worker (agy default). Runtime non-agy memetakan tier via agent-runtimes.json.
+    agent_id = resolve_pane_agent(target_pane, agent)
+    if agent_id != "agy":
+        tier_for = resolved_tier or explicit_tier or role_tier
+        mapped = resolve_agent_model(agent_id, tier_for) if tier_for else None
+        if mapped:
+            if explicit_model:
+                explicit_model = mapped
+            role_model = mapped
+        elif model and str(model).strip().lower() not in ("low", "medium", "high"):
+            explicit_model = model
+
     marker_id = f"TASK_{int(time.time())}"
     decorated_prompt = (
         f"# [HERDR-DELEGATED TASK {marker_id}]\n"
@@ -681,17 +784,12 @@ def delegate_task(
     started_model: Optional[str] = None
 
     if not has_agent:
-        agy_model = explicit_model or role_model or resolve_model_for_tier("medium", workspace_root=ws)
-        started_model = agy_model
-        start_cmd = [
-            "agent", "start", f"worker-{target_pane.replace(':', '_')}",
-            "--kind", "agy", "--pane", target_pane,
-            "--", "--dangerously-skip-permissions", "--model", agy_model
-        ]
-        code_start, _, _ = run_herdr_cmd(start_cmd, timeout=30)
-        if code_start != 0:
-            agy_bin = resolve_cmd("agy-auto") or "agy"
-            run_herdr_cmd(["pane", "send-text", target_pane, f"{shlex.quote(agy_bin)} --model {agy_model}\n"])
+        if agent_id == "agy":
+            launch_model = explicit_model or role_model or resolve_model_for_tier("medium", workspace_root=ws)
+        else:
+            launch_model = explicit_model or role_model or resolve_agent_model(agent_id, "medium")
+        started_model = launch_model
+        launch_agent_in_pane(target_pane, agent_id, launch_model)
 
         for _ in range(10):
             time.sleep(1.0)
@@ -731,32 +829,42 @@ def delegate_task(
         "tier": effective_tier,
         "resolved_model": effective_model,
         "model_source": model_spec.get("source"),
+        "agent": agent_id,
     }
     if model_spec.get("source") == "api_key":
         lifecycle_actions["provider"] = model_spec.get("provider")
         lifecycle_actions["api_key_env"] = model_spec.get("api_key_env")
 
     if has_agent:
-        # A. Clean-Room Reset (/new)
+        # A. Clean-Room Reset (/new, atau padanan runtime mis. /clear)
         if should_reset:
-            send_slash_command(target_pane, "/new")
-            lifecycle_actions["context_reset_new"] = True
+            reset_cmd = agent_slash(agent_id, "reset")
+            if reset_cmd:
+                send_slash_command(target_pane, reset_cmd)
+                lifecycle_actions["context_reset_new"] = True
+            else:
+                lifecycle_actions["context_reset_unsupported"] = True
             task_count = 0
             last_role = role
 
         # B. Context Compaction (/compact)
         if not lifecycle_actions["context_reset_new"]:
             should_compact = compact or (auto_compact_threshold > 0 and task_count >= auto_compact_threshold)
-            if should_compact:
-                send_slash_command(target_pane, "/compact")
+            compact_cmd = agent_slash(agent_id, "compact")
+            if should_compact and compact_cmd:
+                send_slash_command(target_pane, compact_cmd)
                 lifecycle_actions["context_compacted"] = True
                 task_count = 0
 
         # C. Dynamic Model Switch (/model <model>)
         if target_model and target_model != last_model:
-            send_slash_command(target_pane, f"/model {target_model}")
-            lifecycle_actions["model_switched_to"] = target_model
-            last_model = target_model
+            model_cmd = agent_slash(agent_id, "model", target_model)
+            if model_cmd:
+                send_slash_command(target_pane, model_cmd)
+                lifecycle_actions["model_switched_to"] = target_model
+                last_model = target_model
+            else:
+                lifecycle_actions["model_switch_unsupported"] = target_model
 
     final_active_model = target_model or last_model or started_model
 
@@ -778,6 +886,7 @@ def delegate_task(
         task_count += 1
         target_state["active_role"] = role or last_role
         target_state["active_model"] = final_active_model
+        target_state["active_agent"] = agent_id
         target_state["task_count_since_compact"] = task_count
         target_state["last_task_at"] = datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat()
         pane_state[target_pane] = target_state
@@ -808,6 +917,7 @@ def delegate_task(
         task_count += 1
         target_state["active_role"] = role or last_role
         target_state["active_model"] = final_active_model
+        target_state["active_agent"] = agent_id
         target_state["task_count_since_compact"] = task_count
         target_state["last_task_at"] = datetime.datetime.now(datetime.timezone.utc).astimezone().isoformat()
         pane_state[target_pane] = target_state
@@ -1018,6 +1128,7 @@ def main():
     p_del.add_argument("--timeout", type=int, default=120000, help="Timeout in ms (default 120000)")
     p_del.add_argument("--wait", action="store_true", help="Wait for completion (default is non-blocking)")
     p_del.add_argument("--allow-self", action="store_true", help="Allow delegating task to the same pane (useful in silent mode)")
+    p_del.add_argument("--agent", help="Worker runtime: agy (default), claude, codex, gemini, cursor, ... (lihat: team-orch agents list)")
 
     # btw
     p_btw = subparsers.add_parser("btw", help="Send a side-question to target pane without polluting primary context.")
@@ -1027,15 +1138,18 @@ def main():
     # compact
     p_cpt = subparsers.add_parser("compact", help="Send /compact to target pane to reduce context window.")
     p_cpt.add_argument("pane_id", help="Target pane ID")
+    p_cpt.add_argument("--agent", help="Override runtime pane (default: dari state pane)")
 
     # reset
     p_rst = subparsers.add_parser("reset", help="Send /new to target pane for clean-room role reset.")
     p_rst.add_argument("pane_id", help="Target pane ID")
+    p_rst.add_argument("--agent", help="Override runtime pane (default: dari state pane)")
 
     # switch-model
     p_swm = subparsers.add_parser("switch-model", help="Send /model <model> to switch model on target pane.")
     p_swm.add_argument("pane_id", help="Target pane ID")
     p_swm.add_argument("model", help="Target model name or tier (e.g. gemini-4-hydrogen-low or low)")
+    p_swm.add_argument("--agent", help="Override runtime pane (default: dari state pane)")
 
 
     # fetch
@@ -1048,6 +1162,7 @@ def main():
     p_ens.add_argument("--direction", default="right", choices=["right", "down"])
     p_ens.add_argument("--model", help="Optional model or tier to launch in new worker pane")
     p_ens.add_argument("--force-new", action="store_true", help="Always split a new dedicated worker pane")
+    p_ens.add_argument("--agent", help="Worker runtime to launch: agy (default), claude, codex, gemini, cursor, ...")
 
 
     # run-task
@@ -1108,7 +1223,8 @@ def main():
             auto_compact_threshold=getattr(args, "auto_compact_threshold", 3),
             timeout_ms=args.timeout,
             wait_settled=getattr(args, "wait", False),
-            allow_self=getattr(args, "allow_self", False)
+            allow_self=getattr(args, "allow_self", False),
+            agent=getattr(args, "agent", None)
         )
         print(json.dumps(res, indent=2))
 
@@ -1117,15 +1233,15 @@ def main():
         print(json.dumps(res, indent=2))
 
     elif args.command == "compact":
-        res = compact_pane(args.pane_id)
+        res = compact_pane(args.pane_id, agent=getattr(args, "agent", None))
         print(json.dumps(res, indent=2))
 
     elif args.command == "reset":
-        res = reset_pane(args.pane_id)
+        res = reset_pane(args.pane_id, agent=getattr(args, "agent", None))
         print(json.dumps(res, indent=2))
 
     elif args.command == "switch-model":
-        res = switch_pane_model(args.pane_id, args.model)
+        res = switch_pane_model(args.pane_id, args.model, agent=getattr(args, "agent", None))
         print(json.dumps(res, indent=2))
 
 
@@ -1137,7 +1253,8 @@ def main():
             print(json.dumps(res, indent=2))
 
     elif args.command == "ensure-worker":
-        res = ensure_worker_pane(direction=args.direction, model=args.model, force_new=getattr(args, "force_new", False))
+        res = ensure_worker_pane(direction=args.direction, model=args.model, force_new=getattr(args, "force_new", False),
+                                 agent=getattr(args, "agent", None))
         print(json.dumps(res, indent=2))
 
 

@@ -67,6 +67,7 @@ pnpm-debug.log*
 .agents/bus/events.jsonl
 .agents/knowledge/.drafts/
 .agents/domains/
+.agents/.meta-architect-session
 *.log
 
 # Meta-Studio Runtime & Local State (Core engine & blueprints are public)

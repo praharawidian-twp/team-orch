@@ -8,15 +8,16 @@ Framework ini dirancang agar siapapun dapat **membuat peran agen baru**, **menen
 
 ## 📋 Daftar Isi
 1. [Konsep Inti: 3 Pilar Modular Framework](#-konsep-inti-3-pilar-modular-framework)
-2. [Dual Execution Topology (Fleet vs Silent Mode)](#-dual-execution-topology-fleet-vs-silent-mode)
-3. [Katalog Preset Bawaan (Starter Kits)](#-katalog-preset-bawaan-starter-kits)
-4. [Dua Cara Penggunaan (User Experience)](#-dua-cara-penggunaan-user-experience)
+2. [Runtime-Agnostic: Satu Standar untuk Semua Agen AI](#-runtime-agnostic-satu-standar-untuk-semua-agen-ai)
+3. [Dual Execution Topology (Fleet vs Silent Mode)](#-dual-execution-topology-fleet-vs-silent-mode)
+4. [Katalog Preset Bawaan (Starter Kits)](#-katalog-preset-bawaan-starter-kits)
+5. [Dua Cara Penggunaan (User Experience)](#-dua-cara-penggunaan-user-experience)
    - [Metode A: Delegasi Percakapan ke Asisten AI (Rekomendasi)](#metode-a-delegasi-percakapan-ke-asisten-ai-rekomendasi)
    - [Metode B: Kontrol Mandiri via CLI `team-orch`](#metode-b-kontrol-mandiri-via-cli-team-orch)
-5. [Instalasi Cepat (1-Klik Multi-Device)](#-instalasi-cepat-1-klik-multi-device)
-6. [Struktur Direktori Framework](#-struktur-direktori-framework)
-7. [Aturan Rekayasa & Standar Keamanan](#-aturan-rekayasa--standar-keamanan)
-8. [Referensi Perintah Lengkap CLI](#-referensi-perintah-lengkap-cli)
+6. [Instalasi Cepat (1-Klik Multi-Device)](#-instalasi-cepat-1-klik-multi-device)
+7. [Struktur Direktori Framework](#-struktur-direktori-framework)
+8. [Aturan Rekayasa & Standar Keamanan](#-aturan-rekayasa--standar-keamanan)
+9. [Referensi Perintah Lengkap CLI](#-referensi-perintah-lengkap-cli)
 
 ---
 
@@ -50,6 +51,8 @@ Bebas mendefinisikan peran agen spesialis apa pun dengan model AI tier yang tepa
 * **Tier Medium (`gemini-3.8-flash-high`)**: Developer, bug fixer, QA tester, logic builder.
 * **Tier High (`gemini-3.1-pro-high`)**: Tech Lead/Analis, Game Designer, Security Auditor, System Architect.
 
+Role bawaan: `project-manager`, `analyst`, `coder`, `qa-engineer`, `devops`, `documenter`, dan `ui-ux-designer` (*Principal UI/UX & Product Experience Architect* untuk Web & Mobile: riset referensi produk nyata, sesi Grill-Me bersama Pengguna, spesifikasi UI/UX, dan audit pengalaman visual hasil implementasi).
+
 ### 2. Scoped Knowledge Base & RBAC (`team-orch knowledge`)
 * **Anti-Prompt Stuffing**: Agen tidak dijejali semua panduan di prompt awal. Materi teknis disimpan terstruktur dan diakses sesuai kebutuhan (*pull-on-demand*).
 * **Role-Based Access Control (RBAC)**: Dokumen knowledge hanya dapat dibaca oleh agen yang berwenang (misal: aturan database hanya untuk `coder` dan `analyst`).
@@ -65,6 +68,38 @@ Framework memisahkan secara tegas antara **Base Domain** (publik, *Day-1 Employe
 * Menghubungkan agen-agen ke dalam tahapan sekuensial dengan kontrak berkas yang jelas (*input & output artifacts*).
 * **Artifact Barrier**: Agen di tahap selanjutnya tidak akan dijalankan sebelum artefak dari tahap sebelumnya benar-benar valid di disk (mencegah halusinasi atau lompat tahapan).
 * **Framework Final User Sign-off Gate (UAT)**: Agen pekerja DILARANG mengarsipkan proyek secara sepihak. Setelah seluruh tahapan agen selesai, proyek otomatis menunggu peninjauan dan persetujuan akhir Pengguna di Control Room via `team-orch complete`.
+
+---
+
+## 🔌 Runtime-Agnostic: Satu Standar untuk Semua Agen AI
+
+Sejak **v1.3.0**, team-orch tidak lagi terikat pada Antigravity. Aturan, role, skill, guardrail, dan worker pane yang sama dapat dipakai oleh **Antigravity (agy), Claude Code, OpenAI Codex CLI, Gemini CLI, Cursor**, serta agen lain yang membaca `AGENTS.md` (opencode, Windsurf, Copilot, Amp, Kilo, dll.). Agen yang berbeda boleh bergantian mengerjakan proyek yang sama, karena sumber kebenaran selalu ada di file `.agents/tasks/active/<project_id>/`.
+
+| Komponen | Satu Sumber | Dipasang ke runtime sebagai |
+| :--- | :--- | :--- |
+| Aturan | `.agents/rules/core.md` + `rules/adapters/<runtime>.md` | `~/.gemini/GEMINI.md`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `.cursor/rules/team-orch.mdc`, `AGENTS.md` (blok bertanda `team-orch:begin/end`; isi milik pengguna di luar blok tidak disentuh) |
+| Skill | `.agents/skills/<name>/SKILL.md` | Symlink di `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/skills`, dan salinan di `~/.gemini/config/skills` |
+| Role | `roles/<role>.md` + `.yaml` | Subagent native (Claude: `~/.claude/agents/<role>.md`, model sesuai tier) atau skill `team-orch-roles` |
+| Guardrail | `.agents/hooks/universal-guard.py` | Hook pre-tool: Claude `PreToolUse`, Codex `PreToolUse`, Gemini `BeforeTool`, Cursor `beforeShellExecution`/`beforeReadFile`, Antigravity `PreToolUse` |
+| Worker | `.agents/config/agent-runtimes.json` | `herdr agent start --kind <runtime>` + slash lifecycle per runtime (`/new` vs `/clear`, `/model`) |
+
+```bash
+team-orch agents list                         # Runtime yang didukung & terdeteksi
+team-orch agents sync                         # Pasang standar ke semua runtime terdeteksi (global, dengan backup)
+team-orch agents sync --tool claude,codex     # Hanya runtime tertentu
+team-orch agents sync --scope project         # Tulis AGENTS.md / CLAUDE.md / .cursor/rules ke repo proyek
+team-orch agents doctor                       # Deteksi drift konfigurasi terhadap standar
+team-orch agents remove --tool all            # Cabut semua integrasi (dipakai uninstaller)
+team-orch guard check --cmd "git push"        # Pemeriksaan manual untuk runtime tanpa hook
+
+team-orch init my-app --agent claude          # Worker pane proyek ini menjalankan Claude Code
+team-orch next my-app --agent codex           # Ganti runtime worker untuk stage berikutnya
+herdr-orch ensure-worker --agent gemini       # Buka worker pane Gemini CLI
+```
+
+**Prioritas runtime worker:** `--agent` → `worker_agent` di `project.yaml` → env `TEAM_ORCH_WORKER_AGENT` → `default_worker_agent` di `agent-runtimes.json` (default `agy`). Pemetaan tier → model per runtime diatur di `tier_models` (Antigravity tetap memakai `models.yaml`). Override per workspace: `.agents/config/agent-runtimes.json`.
+
+**Mode Meta-Architect:** area framework (`cmd/`, `.agents/hooks/`, `.agents/skills/`, `.agents/roles/`) terkunci untuk agen. Untuk pengembangan framework, Pengguna sendiri membuat marker sesi di `<repo>/.agents/` (lihat `universal-guard.py`). Marker ini hanya berlaku di repo framework, kedaluwarsa setelah 8 jam, dan tidak bisa dibuat atau dihapus oleh agen. Guard git, secret, knowledge, dan gerbang manusia tetap aktif.
 
 ---
 
@@ -89,7 +124,10 @@ Framework menyediakan preset bawaan yang langsung siap digunakan atau dijadikan 
    * Alur: PM (Scope) $\rightarrow$ Coder (Direct Build) $\rightarrow$ Dokumenter (Quick Notes) $\rightarrow$ UAT Pengguna.
 3. **`bug-fix-squad` (Hotfix / Incident)**:
    * Alur: Analis (Root Cause Analysis) $\rightarrow$ Coder (Patch & Regression Test) $\rightarrow$ Analis (Verification) $\rightarrow$ UAT Pengguna.
-4. **Custom Domain Workflows**:
+4. **`monorepo-split-service` (Split BE/FE + UI/UX, Siklikal)**:
+   * Alur: PM (Scope) $\rightarrow$ UI/UX Designer (Riset & Grill-Me) $\rightarrow$ Analis (Contract-First `spec/`) $\rightarrow$ Coder BE $\rightarrow$ Analis (BE Gate) $\rightarrow$ Coder FE $\rightarrow$ UI/UX (UX Audit) $\rightarrow$ Analis (FE & Split Gate) $\rightarrow$ QA $\rightarrow$ Dokumenter, dengan loop balik ke stage desain/implementasi bila ada temuan.
+   * Boilerplate tiap service dirujuk lewat `boilerplate_ref` dan diambil dari domain aktif; bila tidak ada, PM menanyakan Pengguna lalu menawarkan penyimpanan ke domain Pengguna.
+5. **Custom Domain Workflows**:
    * Pengguna bebas membuat alur baru seperti `game-studio-pipeline`, `devsecops-audit`, atau `data-pipeline` via `team-orch workflow create`.
 
 ---
@@ -169,11 +207,33 @@ cd team-orch
 source cmd/env.sh
 ```
 
+### Upgrade dari Versi Sebelumnya (mis. v1.2.0 → v1.3.0):
+```bash
+cd team-orch && git pull                          # ambil rilis terbaru
+TEAM_ORCH_ASSETS_DRY_RUN=1 ./installer/install.sh # (opsional) pratinjau: apa yang akan berubah
+./installer/install.sh                            # pasang/upgrade
+./installer/verify.sh                             # verifikasi
+```
+Installer bersifat **upgrade-safe** terhadap kustomisasi Pengguna:
+
+| Lokasi | Saat upgrade |
+| :--- | :--- |
+| Aset global (`~/.gemini/team-orch/{config,roles,workflows,templates,knowledge,skills,rules}`) dan skill framework di `~/.gemini/config/skills/` | File yang **belum diubah** diperbarui (versi lama dibackup ke `backups/upgrade-<ts>/`). File yang **dikustomisasi** dipertahankan; versi upstream baru ditaruh di `upgrade-pending/<ts>/` untuk ditinjau (`diff -u`). File buatan Pengguna (role/workflow/skill baru) tidak disentuh. |
+| `knowledge/registry.yaml` yang dikustomisasi | Entri upstream baru ditambahkan; entri milik Pengguna tetap. |
+| Domain pack (`~/.gemini/team-orch/domains/`, `.agents/domains/`) & domain aktif | Tidak pernah disentuh. |
+| Aturan di `GEMINI.md`/`CLAUDE.md`/`AGENTS.md` | Hanya blok `team-orch:begin … end` yang diperbarui; tulisan Pengguna di luar blok tetap. |
+| Hook config runtime (`settings.json`, `hooks.json`) | Entri team-orch diperbarui; hook milik Pengguna/pihak lain tetap. |
+| CLI (`team-orch`, `herdr-orch`, …) & guardrail (`hooks/*.py`) | Selalu diperbarui (milik framework). |
+
+Deteksi "belum diubah" memakai manifest instalasi (`~/.gemini/team-orch/.install-manifest.json`); untuk instalasi lama tanpa manifest dipakai riwayat git repo. Paksa timpa file kustom (tetap dibackup): `TEAM_ORCH_ASSETS_FORCE=1 ./installer/install.sh`.
+
+**Rekomendasi kustomisasi agar upgrade mulus:** override per-proyek di `.agents/roles/`, `.agents/workflows/` (meng-override versi global dengan id sama); hal spesifik organisasi di **domain pack**; dan teks tambahan di luar blok `team-orch:begin … end`. Untuk proyek yang punya salinan aturan lama, jalankan `team-orch agents sync --scope project` di root proyek.
+
 ### Bundled Skills Bawaan (Saat Instalasi Pertama):
 Framework ini membawa paket skill siap pakai di `.agents/skills/` (disalin ke `~/.gemini/team-orch/skills/` saat instalasi):
 - **Governance & Orchestration**: `agent-governance`, `devsecops-guardian`, `domain-onboarding`, `herdr-orchestrator`, `team-orchestrator`
 - **Engineering & QA**: `tech-lead-analyst`, `qa-test-specialist`, `ui-evidence-capture`, `office-document-suite`
-- **Everything Claude Code (ECC) Bundle**: `ecc`, `ecc-guide`, `ecc-recipes` (verification loops, TDD, context budget, strategic compact)
+- **Everything Claude Code (ECC) Bundle**: `ecc`, `ecc-guide`, `ecc-recipes` (verification loops, TDD, context budget, strategic compact) — materi pihak ketiga dari [Everything Claude Code](https://github.com/affaan-m/everything-claude-code) (MIT, © 2026 Affaan Mustafa); lihat [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)
 - **Meta & Discovery**: `.agents/meta-studio/` (`agent-builder`, blueprint role/skill upgrade)
 
 ---
@@ -192,11 +252,16 @@ agent-framework/
 │   │   ├── analyst.yaml
 │   │   ├── coder.yaml
 │   │   ├── documenter.yaml
+│   │   ├── qa-engineer.yaml
+│   │   ├── devops.yaml
+│   │   ├── ui-ux-designer.yaml
 │   │   └── <custom-role>.yaml    # Peran agen baru buatan pengguna
 │   ├── workflows/                # 🔄 Cetak biru alur kerja (State Machine DAG)
 │   │   ├── standard-software-house.yaml
 │   │   ├── rapid-prototype.yaml
 │   │   ├── bug-fix-squad.yaml
+│   │   ├── enterprise-sdlc-devops.yaml
+│   │   ├── monorepo-split-service.yaml
 │   │   └── <custom-workflow>.yaml
 │   ├── tasks/                    # 📁 Task Scratchpad & Isolasi Proyek
 │   │   ├── active/               # Proyek yang sedang berjalan
@@ -260,9 +325,16 @@ team-orch model set-tier <low|medium|high> <model>   # Ubah model satu tier (oto
 team-orch model add-api <id> --tier <t> --provider <p> --api-key-env <ENV> [--set-primary]
 team-orch model remove-api <id>                      # Hapus model API Key (BYOK) kustom
 
+# === RUNTIME AGEN (RUNTIME-AGNOSTIC v1.3.0) ===
+team-orch agents list | show <runtime>                    # Katalog runtime (agy, claude, codex, gemini, cursor, generic)
+team-orch agents sync [--tool <ids>|all] [--scope global|project] [--only rules,skills,subagents,hooks] [--dry-run] [--force]
+team-orch agents doctor [--scope project]                 # Cek drift konfigurasi runtime
+team-orch agents remove [--tool <ids>|all]                # Cabut integrasi team-orch dari runtime
+team-orch guard check --cmd "<perintah>" | --write <path> | --read <path>
+
 # === EKSEKUSI PROYEK & TAHAPAN ===
-team-orch init <project_id> [--workflow <id>] [--domain <id>] [--silent]  # Mulai proyek (Fleet / Silent)
-team-orch next <project_id> [--silent] [--force]          # Jalankan tahapan berikutnya
+team-orch init <project_id> [--workflow <id>] [--domain <id>] [--silent] [--agent <runtime>]  # Mulai proyek
+team-orch next <project_id> [--silent] [--force] [--agent <runtime>]  # Jalankan tahapan berikutnya
 team-orch approve <project_id>                            # Setujui dokumen kebutuhan awal
 team-orch status [project_id]                             # Pantau dasbor Mission Control
 team-orch complete <project_id>                           # Verifikasi UAT & arsipkan proyek
@@ -277,3 +349,5 @@ team-orch resolve <project_id>                            # Buka kunci Circuit B
 
 ## 📄 Lisensi
 Framework ini dirilis di bawah [Lisensi MIT](LICENSE). Bebas diadaptasi, diperluas, dan digunakan untuk kebutuhan tim engineering atau studio AI Anda.
+
+Materi pihak ketiga yang dibundel (skill `ecc`, `ecc-guide`, `ecc-recipes` dari Everything Claude Code) tetap berada di bawah lisensi aslinya (MIT). Rincian dan teks lisensinya ada di [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-team-orch: Autonomous Multi-Agent Team Orchestrator (v1.2.0)
+team-orch: Autonomous Multi-Agent Team Orchestrator (v1.3.0)
 Manages dynamic virtual organization workflows, flexible agent roles, 
 declarative blueprints, artifact handoffs, and Herdr cross-pane orchestration.
 """
@@ -64,7 +64,12 @@ except ImportError:
         remove_api_key_model_from_config,
     )
 
-VERSION = "1.2.0"
+try:
+    import agent_adapters  # Runtime-agnostic adapter layer (v1.3.0)
+except ImportError:  # pragma: no cover
+    agent_adapters = None
+
+VERSION = "1.3.0"
 
 # ------------------------------------------------------------------------------
 # 1. Path & Workspace Discovery
@@ -106,6 +111,7 @@ LOCAL_DOMAINS_DIR = AGENTS_DIR / "domains"
 
 GLOBAL_TEAM_DIR = Path.home() / ".gemini" / "team-orch"
 GLOBAL_ROLES_DIR = GLOBAL_TEAM_DIR / "roles"
+GLOBAL_WORKFLOWS_DIR = GLOBAL_TEAM_DIR / "workflows"
 GLOBAL_TEMPLATES_DIR = GLOBAL_TEAM_DIR / "templates"
 GLOBAL_KNOWLEDGE_DIR = GLOBAL_TEAM_DIR / "knowledge"
 GLOBAL_DOMAINS_DIR = GLOBAL_TEAM_DIR / "domains"
@@ -328,7 +334,10 @@ def format_domain_context_block(domain_id: str, d_manifest: Optional[Dict[str, A
             "- Domain Mode: `base` (Day-1 Employee / Tanpa Data Spesifik Perusahaan)\n"
             "- Aturan Anti-Halusinasi: DILARANG mengarang nama organisasi, URL portal internal, pejabat/PIC, "
             "template berlogo, atau boilerplate khusus. Jika pekerjaan membutuhkan konteks spesifik perusahaan, "
-            "tanyakan langsung kepada Pengguna di Control Room atau sarankan `team-orch domain init/use`."
+            "tanyakan langsung kepada Pengguna di Control Room atau sarankan `team-orch domain init/use`.\n"
+            "- Boilerplate/Stack: belum ada yang terdaftar. Bila workflow merujuk `boilerplate_ref`, TANYAKAN Pengguna "
+            "(repo, branch, bahasa/framework, toolchain lint/test/build), catat di '## Referensi Boilerplate Resmi', "
+            "dan tawarkan penyimpanan ke domain Pengguna (`team-orch domain init <id> --interactive`), bukan ke framework."
         )
 
     org = d_manifest.get("organization") or {}
@@ -384,10 +393,12 @@ def format_domain_context_block(domain_id: str, d_manifest: Optional[Dict[str, A
         bp_data = load_yaml(d_dir / bp_file) or {}
         repos = bp_data.get("repositories") or []
         if repos:
-            lines.append("- Boilerplate Terdaftar di Domain Ini:")
+            lines.append("- Boilerplate Terdaftar di Domain Ini (cocokkan `boilerplate_ref` workflow dengan `id`):")
             for r in repos:
                 if isinstance(r, dict):
-                    lines.append(f"  • {r.get('name', r.get('id'))}: `{r.get('url', '-')}` ({r.get('type', '-')})")
+                    lines.append(f"  • [id: `{r.get('id', '-')}`] {r.get('name', r.get('id'))}: `{r.get('url', '-')}` ({r.get('type', '-')})")
+            lines.append("  • `boilerplate_ref` yang tidak ada di daftar ini: tanyakan Pengguna lalu tawarkan penambahannya ke "
+                         f"`{bp_file}` domain ini.")
 
     lines.append("- Konsistensi Konteks: Gunakan HANYA data domain di atas. DILARANG mencampur konteks dari domain lain.")
     return "\n".join(lines)
@@ -767,11 +778,29 @@ def list_all_roles() -> List[Dict[str, Any]]:
 
 DEFAULT_WORKFLOW_ID = "standard-software-house"
 
+def _workflow_files() -> Dict[str, Path]:
+    """workflow_id -> file. Workflow lokal (.agents/workflows) meng-override workflow global dengan id sama."""
+    found: Dict[str, Path] = {}
+    for base in (GLOBAL_WORKFLOWS_DIR, WORKFLOWS_DIR):
+        if not base.is_dir():
+            continue
+        for f in sorted(base.glob("*.yaml")):
+            data = load_yaml(f)
+            if isinstance(data, dict) and data.get("workflow_id"):
+                found[str(data["workflow_id"])] = f
+    return found
+
 def load_workflow(workflow_id: str) -> Dict[str, Any]:
     wf_id = workflow_id or DEFAULT_WORKFLOW_ID
-    wf_file = WORKFLOWS_DIR / f"{wf_id}.yaml"
-    if wf_file.exists():
-        return load_yaml(wf_file)
+    if re.fullmatch(r"[A-Za-z0-9_.-]+", wf_id) and ".." not in wf_id:
+        # Urutan: lokal <id>.yaml -> global <id>.yaml -> pencarian berdasarkan workflow_id di dalam file.
+        for base in (WORKFLOWS_DIR, GLOBAL_WORKFLOWS_DIR):
+            wf_file = base / f"{wf_id}.yaml"
+            if wf_file.is_file():
+                return load_yaml(wf_file)
+        by_id = _workflow_files().get(wf_id)
+        if by_id:
+            return load_yaml(by_id)
 
     # Fallback to standard 5-tier SDLC
     return {
@@ -823,12 +852,7 @@ def load_workflow(workflow_id: str) -> Dict[str, Any]:
     }
 
 def list_all_workflows() -> List[Dict[str, Any]]:
-    wfs = []
-    if WORKFLOWS_DIR.exists():
-        for f in sorted(WORKFLOWS_DIR.glob("*.yaml")):
-            data = load_yaml(f)
-            if data and "workflow_id" in data:
-                wfs.append(data)
+    wfs = [load_yaml(f) for _, f in sorted(_workflow_files().items())]
     if not wfs:
         wfs.append(load_workflow(DEFAULT_WORKFLOW_ID))
     return wfs
@@ -1285,6 +1309,8 @@ def cmd_init(args):
 
     exec_mode = "silent" if (getattr(args, "silent", False) or getattr(args, "mode", None) == "silent") else "fleet"
     manifest["execution_mode"] = exec_mode
+    if getattr(args, "agent", None):
+        manifest["worker_agent"] = args.agent.strip().lower()
     save_manifest(project_id, manifest)
 
     # Initial audit log
@@ -1617,7 +1643,14 @@ def cmd_next(args):
     r_data = get_role_data(role)
     tier, model = resolve_role_model(role, r_data)
 
-    ensure_agy_auto_installed()
+    # Runtime worker: --agent > project.yaml worker_agent > TEAM_ORCH_WORKER_AGENT > registry default (agy)
+    worker_agent = (getattr(args, "agent", None) or manifest.get("worker_agent")
+                    or os.environ.get("TEAM_ORCH_WORKER_AGENT") or "").strip().lower() or None
+    if getattr(args, "agent", None):
+        manifest["worker_agent"] = worker_agent
+    agent_flag = ["--agent", worker_agent] if worker_agent else []
+    if worker_agent in (None, "agy"):
+        ensure_agy_auto_installed()
 
     in_herdr = os.environ.get("HERDR_ENV") == "1"
     herdr_bin = resolve_cmd("herdr-orch")
@@ -1753,7 +1786,7 @@ def cmd_next(args):
             if not pane_id:
                 try:
                     print(f"[*] Worker pane untuk peran '{role}' belum tersedia. Membuka dedicated worker pane baru di Herdr...")
-                    out = subprocess.check_output([herdr_bin, "ensure-worker", "--force-new", "--model", model], text=True)
+                    out = subprocess.check_output([herdr_bin, "ensure-worker", "--force-new", "--model", model] + agent_flag, text=True)
                     m = re.search(r"(w\d+:p\d+)", out)
                     if m:
                         pane_id = m.group(1)
@@ -1765,7 +1798,7 @@ def cmd_next(args):
                 print(f"[🔕 SILENT MODE] Mengirim sinyal pemicu handoff ke shared worker pane: {pane_id} (Peran: {role})")
             else:
                 print(f"[✓] Mengirim sinyal pemicu handoff ke dedicated worker pane: {pane_id}")
-            cmd = [herdr_bin, "delegate", pane_id, trigger_message, "--model", model, "--tier", tier, "--role", role, "--reset-on-role-change", "--allow-self"]
+            cmd = [herdr_bin, "delegate", pane_id, trigger_message, "--model", model, "--tier", tier, "--role", role, "--reset-on-role-change", "--allow-self"] + agent_flag
             subprocess.run(cmd)
 
             # Update manifest
@@ -3128,6 +3161,27 @@ def cmd_contract(args):
     else:
         print(content)
 
+def load_base_registry(reg_file: Path) -> Dict[str, Any]:
+    """Registry knowledge BASE apa adanya. Sengaja tidak memakai load_knowledge_catalog(), yang menggabungkan
+    entri domain aktif dan menambah field internal (_source/_knowledge_dir) untuk keperluan tampilan."""
+    data = load_yaml(reg_file) if reg_file.exists() else {}
+    if not isinstance(data, dict):
+        data = {}
+    items = data.get("knowledge_catalog")
+    data["knowledge_catalog"] = [dict(i) for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+    data.setdefault("version", "1.0.0")
+    return data
+
+def write_base_registry(reg_file: Path, data: Dict[str, Any]) -> None:
+    """Tulis registry base; field berawalan '_' (metadata runtime, mis. path absolut lokal) tidak pernah disimpan."""
+    clean = {k: v for k, v in data.items() if not str(k).startswith("_")}
+    clean["knowledge_catalog"] = [
+        {k: v for k, v in item.items() if not str(k).startswith("_")}
+        for item in data.get("knowledge_catalog", []) if isinstance(item, dict)
+    ]
+    reg_file.parent.mkdir(parents=True, exist_ok=True)
+    reg_file.write_text(dump_yaml(clean), encoding="utf-8")
+
 def cmd_knowledge(args):
     action = args.knowledge_action
     ensure_dirs()
@@ -3248,7 +3302,7 @@ def cmd_knowledge(args):
         draft_file.unlink()
 
         reg_file = KNOWLEDGE_REGISTRY
-        catalog_data = {"version": "1.0.0", "knowledge_catalog": catalog}
+        catalog_data = load_base_registry(reg_file)
         existing = False
         for item in catalog_data["knowledge_catalog"]:
             if item.get("id") == clean_id:
@@ -3267,7 +3321,7 @@ def cmd_knowledge(args):
                 "summary": f"Dokumen resmi knowledge untuk {clean_id}"
             })
 
-        reg_file.write_text(dump_yaml(catalog_data), encoding="utf-8")
+        write_base_registry(reg_file, catalog_data)
         print("=" * 80)
         print(f" ✅ [APPROVED & PUBLISHED] Knowledge '{clean_id}' berhasil disahkan!")
         print(f"    Lokasi Dokumen : {target_file}")
@@ -3284,8 +3338,9 @@ def cmd_knowledge(args):
             draft_file.write_text(target_file.read_text(encoding="utf-8"), encoding="utf-8")
             target_file.unlink()
         reg_file = KNOWLEDGE_REGISTRY
-        catalog_data = {"version": "1.0.0", "knowledge_catalog": [item for item in catalog if item.get("id") != clean_id]}
-        reg_file.write_text(dump_yaml(catalog_data), encoding="utf-8")
+        catalog_data = load_base_registry(reg_file)
+        catalog_data["knowledge_catalog"] = [i for i in catalog_data["knowledge_catalog"] if i.get("id") != clean_id]
+        write_base_registry(reg_file, catalog_data)
         print("=" * 80)
         print(f" ↩️ [REVOKED & REVERTED] Knowledge '{clean_id}' berhasil dicabut!")
         print(f"    File ditarik kembali ke draf: {draft_file}")
@@ -3676,6 +3731,7 @@ def main():
     p_init.add_argument("--domain", "-d", help="Bind project to a Specific Domain Pack ID (default: active domain or 'base')")
     p_init.add_argument("--silent", action="store_true", help="Enable Silent Mode: run all agents in a single shared worker pane without multi-pane splitting")
     p_init.add_argument("--mode", choices=["fleet", "silent"], default=None, help="Execution topology mode: 'fleet' (1 role = 1 pane) or 'silent' (single worker pane)")
+    p_init.add_argument("--agent", help="Worker runtime: agy (default), claude, codex, gemini, cursor, ... (lihat: team-orch agents list)")
 
     # next (auto-pilot)
     p_next = subparsers.add_parser("next", help="Auto-advance to the next stage in the project workflow")
@@ -3686,6 +3742,7 @@ def main():
     p_next.add_argument("--silent", action="store_true", help="Run or override in Silent Mode (single shared worker pane)")
     p_next.add_argument("--mode", choices=["fleet", "silent"], default=None, help="Override execution mode")
     p_next.add_argument("--stage", help="Override or jump to specific stage ID or index (e.g. build or 1)")
+    p_next.add_argument("--agent", help="Worker runtime: agy (default), claude, codex, gemini, cursor, ... (lihat: team-orch agents list)")
 
     # auto (autonomous pipeline runner daemon)
     p_auto = subparsers.add_parser("auto", help="Autonomous Pipeline Runner: automatically monitors and advances stages until UAT sign-off")
@@ -3695,6 +3752,7 @@ def main():
     p_auto.add_argument("--silent", action="store_true", help="Run in Silent Mode")
     p_auto.add_argument("--mode", choices=["fleet", "silent"], default=None, help="Override execution mode")
     p_auto.add_argument("--stage", help="Override starting stage ID or index")
+    p_auto.add_argument("--agent", help="Worker runtime: agy (default), claude, codex, gemini, cursor, ... (lihat: team-orch agents list)")
 
     # status
     p_status = subparsers.add_parser("status", help="Show Global Mission Control Dashboard or project details")
@@ -3877,7 +3935,12 @@ def main():
     p_mod_rm.add_argument("model_id", help="Model ID to remove")
     p_mod_rm.add_argument("--global", dest="global_scope", action="store_true", help="Write to global config")
 
+    if agent_adapters is not None:
+        agent_adapters.register_cli(subparsers)
+
     args = parser.parse_args()
+    if agent_adapters is not None and args.command in ("agents", "guard"):
+        sys.exit(agent_adapters.dispatch(args) or 0)
     if args.command == "setup":
         cmd_setup(args)
     elif args.command == "init":

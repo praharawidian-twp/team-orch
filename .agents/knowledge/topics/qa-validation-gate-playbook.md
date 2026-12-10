@@ -39,17 +39,18 @@ Setiap verifikasi QA wajib menguji 4 dimensi pengujian tanpa kompromi:
 ### Dimensi 4: Keamanan, Autentikasi & Konkurensi / Race Condition
 - Memverifikasi proteksi endpoint: akses tanpa otentikasi atau dengan token/kredensial palsu wajib diblokir dengan `401 Unauthorized`.
 - Memverifikasi sanitasi kredensial: tidak ada password atau secret key yang bocor di log atau respons.
-- **Deteksi Race Condition**: Menjalankan race detector runtime (`go test -count=1 -race ./...`). Sistem wajib lulus 100% dengan **0 data race warnings**.
+- **Deteksi Race Condition**: Menjalankan race/concurrency detector milik toolchain proyek bila tersedia (mis. `go test -count=1 -race ./...` untuk Go, atau padanannya untuk stack lain yang disepakati di domain/`02-technical-spec.md`). Sistem wajib lulus 100% dengan **0 data race warnings**.
 
 ---
 
 ## 3. Protokol Isolasi Koleksi Dev vs QA
-1. **Koleksi Dev (`bruno/<service>/` atau `.http`)**:
+1. **Koleksi Dev (mis. file `.http` atau koleksi milik tool yang dipakai tim)**:
    - Dikelola oleh pengembang untuk kebutuhan manual debugging dan smoke testing lokal harian.
-2. **Koleksi QA Suite (`bruno/qa-suite/` atau `tests/qa/`)**:
+2. **Koleksi QA Suite (direktori yang disepakati dari domain aktif atau keputusan Pengguna; default netral `tests/qa/`)**:
    - Dikelola eksklusif oleh QA Engineer.
    - Wajib memuat *automated assertions*, skenario negatif, validasi batas status code, dan skrip verifikasi otomatis.
    - Koleksi QA tidak boleh diubah atau ditimpa oleh Coder.
+3. **Pilihan Tool QA bersifat spesifik Pengguna**: framework tidak menetapkan tool (Bruno, Newman, Playwright, Cucumber, native runner, dll.). Ambil dari domain aktif bila tersedia; jika tidak, tanyakan Pengguna (Fase 2) dan tawarkan penyimpanan pilihan tersebut ke domain Pengguna.
 
 ---
 

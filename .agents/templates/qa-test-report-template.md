@@ -49,7 +49,7 @@
 | **QA Engineer / Role** | `[QA_ENGINEER_NAME / qa-engineer]` |
 | **Lead QA Reviewer** | `[ANALYST_NAME / analyst]` |
 | **Target Service URL** | `[URL_TARGET_SANDBOX_LOCAL]` |
-| **Test Collection Suite** | `[PATH_KOLEKSI_BRUNO_ATAU_TEST_SUITE]` |
+| **Test Collection Suite** | `[PATH_SUITE_QA]` (tool: `[TOOL_QA_YANG_DISEPAKATI]`) |
 | **Hasil Akhir Teknis** | **`VERDICT: [PASSED | REJECTED]`** |
 | **Status Review Analis** | **`ANALYST STATUS: [APPROVED | NEEDS_QA_REVISION]`** |
 
@@ -78,7 +78,7 @@ Matriks uji holistik mencakup 4 dimensi pengujian: **1. Skenario Positif (Happy 
 
 ## 3. Bukti Eksekusi Runtime & Assertion Logs
 
-### 3.1. Output Eksekusi Test Runner (cURL / Bruno / CLI)
+### 3.1. Output Eksekusi Test Runner (cURL / tool QA yang disepakati / CLI)
 ```bash
 [Lampirkan output perintah CLI pengujian di sini]
 ```
